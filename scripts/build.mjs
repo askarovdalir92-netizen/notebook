@@ -8,6 +8,18 @@ import { parseConfig } from '../src/parsecfg.js';
 
 const raw = (process.env.FIREBASE_CONFIG || '').trim();
 const cfg = raw ? parseConfig(raw) : null;
+if (raw && !cfg) {
+  // Диагностика без раскрытия значений: какие признаки есть в секрете.
+  const has = k => new RegExp(k).test(raw);
+  console.warn('Диагностика FIREBASE_CONFIG:', JSON.stringify({
+    length: raw.length, lines: raw.split('\n').length,
+    braces: (raw.match(/[{}]/g) || []).length,
+    apiKey: has('apiKey'), projectId: has('projectId'), appId: has('appId'), authDomain: has('authDomain'),
+    firebaseConfig: has('firebaseConfig'), serviceAccount: has('service_account|private_key'), import: has('import'),
+    quotes: { double: (raw.match(/"/g) || []).length, single: (raw.match(/'/g) || []).length, smart: (raw.match(/[“”«»‘’]/g) || []).length },
+    first: raw.trim()[0] === '{' ? '{' : /^[A-Za-z]/.test(raw.trim()) ? 'буква' : 'другое',
+  }));
+}
 if (raw && !cfg) console.warn('Внимание: FIREBASE_CONFIG задан, но не читается как firebaseConfig — настройки сервера будут вводиться в приложении. Проверьте секрет: нужен блок { apiKey: …, projectId: …, appId: … }.');
 console.log(cfg ? `Firebase: проект ${cfg.projectId} встроен в сборку` : 'Firebase: настройки будут вводиться в приложении');
 
