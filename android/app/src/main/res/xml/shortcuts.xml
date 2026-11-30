@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutId="add" android:shortcutShortLabel="@string/sc_add">
+        <intent android:action="android.intent.action.VIEW" android:data="ezhednevnik://add" android:targetClass="kz.planner.diary.MainActivity" android:targetPackage="kz.planner.diary" />
+    </shortcut>
+    <shortcut android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutId="voice" android:shortcutShortLabel="@string/sc_voice">
+        <intent android:action="android.intent.action.VIEW" android:data="ezhednevnik://voice" android:targetClass="kz.planner.diary.MainActivity" android:targetPackage="kz.planner.diary" />
+    </shortcut>
+    <shortcut android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutId="today" android:shortcutShortLabel="@string/sc_today">
+        <intent android:action="android.intent.action.VIEW" android:data="ezhednevnik://today" android:targetClass="kz.planner.diary.MainActivity" android:targetPackage="kz.planner.diary" />
+    </shortcut>
+    <shortcut android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutId="close" android:shortcutShortLabel="@string/sc_close">
+        <intent android:action="android.intent.action.VIEW" android:data="ezhednevnik://close" android:targetClass="kz.planner.diary.MainActivity" android:targetPackage="kz.planner.diary" />
+    </shortcut>
+</shortcuts>

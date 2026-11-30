@@ -1,0 +1,40 @@
+// Сборка: dist/www (для Android) и dist/extension (плагин Chrome).
+// Настройки Firebase можно «зашить» через переменную окружения FIREBASE_CONFIG
+// (в GitHub — секрет репозитория). Без неё настройки вводятся в самом приложении.
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseConfig } from '../src/parsecfg.js';
+
+const raw = (process.env.FIREBASE_CONFIG || '').trim();
+const cfg = raw ? parseConfig(raw) : null;
+if (raw && !cfg) { console.error('FIREBASE_CONFIG задан, но не читается как firebaseConfig'); process.exit(1); }
+console.log(cfg ? `Firebase: проект ${cfg.projectId} встроен в сборку` : 'Firebase: настройки будут вводиться в приложении');
+
+const rm = p => fs.rmSync(p, { recursive: true, force: true });
+const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); };
+rm('dist');
+fs.mkdirSync('dist/www/icons', { recursive: true });
+
+await build({
+  entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: ['chrome100', 'safari15'],
+  outfile: 'dist/www/app.js', define: { __FIREBASE_CONFIG__: JSON.stringify(cfg), __PALETTES__: JSON.stringify(JSON.parse(fs.readFileSync('scripts/palettes.json', 'utf8'))) }, legalComments: 'none', logLevel: 'warning',
+});
+cp('src/index.html', 'dist/www/index.html');
+cp('src/theme.js', 'dist/www/theme.js');
+// Палитры: одна таблица цветов → CSS-переменные для светлой и тёмной темы.
+const PAL = JSON.parse(fs.readFileSync('scripts/palettes.json', 'utf8'));
+const VARS = { page: 'page', bg: 'bg', paper: 'paper', line: 'line', ink: 'ink', mute: 'mute', band: 'blue', onband: 'on-band', brandink: 'blue-ink', accent: 'coral', onaccent: 'on-accent', low: 'c-low', normal: 'c-normal', high: 'c-high', urgent: 'c-urgent', ok: 'ok', okink: 'ok-ink', highink: 'high-ink', urgentink: 'urgent-ink' };
+const css = Object.entries(PAL).map(([id, p], i) => `${i === 0 ? ':root,' : ''}:root[data-pal=${id}]{${Object.entries(VARS).map(([k, v]) => `--${v}:light-dark(${p.light[k]},${p.dark[k]})`).join(';')}}`).join('\n');
+fs.writeFileSync('dist/www/palettes.css', css + '\n');
+for (const n of [16, 32, 48, 128, 512]) cp(`assets/icon${n}.png`, `dist/www/icons/icon${n}.png`);
+
+// Общая логика для сервера Telegram-бота.
+await build({ entryPoints: ['src/core.js'], bundle: true, platform: 'node', format: 'cjs', target: 'node20', outfile: 'functions/core.cjs', legalComments: 'none', logLevel: 'warning' });
+
+fs.cpSync('dist/www', 'dist/extension', { recursive: true });
+cp('extension/manifest.json', 'dist/extension/manifest.json');
+cp('extension/background.js', 'dist/extension/background.js');
+cp('extension/widget.js', 'dist/extension/widget.js');
+const kb = (fs.statSync('dist/www/app.js').size / 1024).toFixed(0);
+console.log(`Готово: dist/www и dist/extension (app.js ${kb} КБ)`);

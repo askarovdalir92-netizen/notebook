@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ежедневник</string>
+    <string name="title_activity_main">Ежедневник</string>
+    <string name="package_name">kz.planner.diary</string>
+    <string name="custom_url_scheme">kz.planner.diary</string>
+    <string name="w_today">Мой день</string>
+    <string name="w_voice">Голосом</string>
+    <string name="w_add">+ Задача</string>
+    <string name="sc_add">Новая задача</string>
+    <string name="sc_voice">Голосом</string>
+    <string name="sc_today">Мой день</string>
+    <string name="sc_close">Закрыть день</string>
+</resources>

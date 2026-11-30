@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ГЛАВНЫЙ АДМИНИСТРАТОР: замените адрес на свой (можно несколько через запятую).
+    // Этот email должен зарегистрироваться в приложении первым — он сразу получит права администратора.
+    function superEmails() { return ['admin@example.com']; }
+
+    function signed() { return request.auth != null; }
+    function superAdmin() { return signed() && request.auth.token.email in superEmails(); }
+    function accPath(uid) { return /databases/$(database)/documents/accounts/$(uid); }
+    function me() { return get(accPath(request.auth.uid)).data; }
+    function hasAcc() { return signed() && exists(accPath(request.auth.uid)); }
+    function active() { return hasAcc() && me().status == 'active'; }
+    function isAdmin() { return superAdmin() || (active() && me().role == 'admin'); }
+    function regMode() {
+      let p = /databases/$(database)/documents/meta/settings;
+      return exists(p) ? get(p).data.regMode : 'approval';
+    }
+    function sameAccess() {
+      return request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.email == resource.data.email;
+    }
+
+    // Настройки: режим регистрации.
+    match /meta/settings {
+      allow read: if signed();
+      allow write: if isAdmin();
+    }
+
+    // Учётные записи: роль, статус, активность.
+    match /accounts/{uid} {
+      allow read: if signed() && (request.auth.uid == uid || isAdmin());
+      allow create: if signed() && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && (
+          (superAdmin() && request.resource.data.role == 'admin' && request.resource.data.status == 'active')
+          || (request.resource.data.role == 'user' && regMode() != 'closed'
+              && request.resource.data.status == (regMode() == 'open' ? 'active' : 'pending'))
+        );
+      // Пользователь обновляет свои данные активности, но не роль и не статус.
+      // Администратор меняет чужие роль и статус; главного администратора изменить нельзя.
+      allow update: if signed() && (
+          (request.auth.uid == uid && sameAccess())
+          || (isAdmin() && request.auth.uid != uid && !(resource.data.email in superEmails()))
+        );
+      allow delete: if isAdmin() && request.auth.uid != uid && !(resource.data.email in superEmails());
+    }
+
+    // Журнал активности: пишет каждый о себе, читают только администраторы.
+    match /activity/{id} {
+      allow create: if signed() && request.resource.data.uid == request.auth.uid;
+      allow read, delete: if isAdmin();
+    }
+
+    // Справочник коллег для поручений: видят активные пользователи, каждый пишет о себе.
+    match /directory/{uid} {
+      allow read: if active();
+      allow create, update: if active() && request.auth.uid == uid;
+      allow delete: if isAdmin() || (signed() && request.auth.uid == uid);
+    }
+
+    // Общие задачи, встречи и командные цели: доступ только участникам.
+    // Менять участников и удалять может только автор.
+    match /team/{id} {
+      allow read: if active() && (request.auth.uid in resource.data.members || isAdmin());
+      allow create: if active() && request.resource.data.owner == request.auth.uid
+        && request.auth.uid in request.resource.data.members && request.resource.data.members.size() <= 50;
+      allow update: if active() && request.auth.uid in resource.data.members
+        && request.resource.data.owner == resource.data.owner
+        && (request.auth.uid == resource.data.owner || request.resource.data.members == resource.data.members);
+      allow delete: if active() && request.auth.uid == resource.data.owner;
+    }
+
+    // Telegram: одноразовые коды привязки и настройки чата (сервер пишет в обход правил).
+    match /tglink/{code} {
+      allow create: if active() && request.resource.data.uid == request.auth.uid;
+    }
+    match /telegram/{uid} {
+      allow read, delete: if signed() && request.auth.uid == uid;
+      allow update: if signed() && request.auth.uid == uid && request.resource.data.chatId == resource.data.chatId;
+    }
+
+    // Записи, цели и настройки пользователя: только владелец с активным доступом.
+    match /users/{uid}/{document=**} {
+      allow read, write: if signed() && request.auth.uid == uid && (active() || superAdmin());
+    }
+  }
+}

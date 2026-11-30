@@ -1,0 +1,14 @@
+{
+  "appId": "kz.planner.diary",
+  "appName": "Ежедневник",
+  "webDir": "dist/www",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_notify",
+      "iconColor": "#2f3cc9"
+    }
+  }
+}

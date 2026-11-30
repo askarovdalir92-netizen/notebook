@@ -1,0 +1,79 @@
+{
+  "manifest_version": 3,
+  "name": "Ежедневник",
+  "version": "1.4.0",
+  "description": "Встречи, задачи, цели и привычки: плавающий виджет поверх вкладок, поручения команде, голосовой ввод, напоминания и синхронизация с телефоном.",
+  "action": {
+    "default_title": "Открыть ежедневник",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "alarms",
+    "notifications",
+    "storage",
+    "contextMenus",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Открыть ежедневник"
+    },
+    "quick-add": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Быстро добавить задачу"
+    },
+    "toggle-widget": {
+      "suggested_key": {
+        "default": "Alt+Shift+W"
+      },
+      "description": "Показать или скрыть виджет поверх вкладок"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "widget.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "index.html",
+        "app.js",
+        "theme.js",
+        "palettes.css",
+        "icons/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}
