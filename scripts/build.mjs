@@ -8,7 +8,7 @@ import { parseConfig } from '../src/parsecfg.js';
 
 const raw = (process.env.FIREBASE_CONFIG || '').trim();
 const cfg = raw ? parseConfig(raw) : null;
-if (raw && !cfg) { console.error('FIREBASE_CONFIG задан, но не читается как firebaseConfig'); process.exit(1); }
+if (raw && !cfg) console.warn('Внимание: FIREBASE_CONFIG задан, но не читается как firebaseConfig — настройки сервера будут вводиться в приложении. Проверьте секрет: нужен блок { apiKey: …, projectId: …, appId: … }.');
 console.log(cfg ? `Firebase: проект ${cfg.projectId} встроен в сборку` : 'Firebase: настройки будут вводиться в приложении');
 
 const rm = p => fs.rmSync(p, { recursive: true, force: true });
