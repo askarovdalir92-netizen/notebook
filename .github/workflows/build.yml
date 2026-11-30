@@ -1,0 +1,52 @@
+name: Сборка APK и плагина Chrome
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Сборка приложения
+        run: npm run build
+        env:
+          FIREBASE_CONFIG: ${{ secrets.FIREBASE_CONFIG }}
+
+      - name: Подготовка Android-проекта
+        run: npx cap sync android
+
+      - name: Сборка APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Переименование APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk dist/Ezhednevnik.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ezhednevnik-android-apk
+          path: dist/Ezhednevnik.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ezhednevnik-chrome-extension
+          path: dist/extension
