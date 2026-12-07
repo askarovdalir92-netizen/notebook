@@ -28,7 +28,7 @@ export function parseConfig(text) {
 }
 function valid(o) {
   if (!o || typeof o !== 'object') return null;
-  const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+  const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId', 'databaseId'];
   const out = {};
   for (const k of keys) if (typeof o[k] === 'string' && o[k]) out[k] = o[k];
   return out.apiKey && out.projectId && out.appId ? out : null;

@@ -6,7 +6,7 @@ import {
 } from 'firebase/auth/web-extension';
 import {
   initializeFirestore, persistentLocalCache, memoryLocalCache,
-  collection, doc, setDoc, deleteDoc, onSnapshot, getDoc, updateDoc, addDoc, query, orderBy, limit, where, arrayUnion,
+  collection, doc, setDoc, deleteDoc, onSnapshot, getDoc, getDocFromServer, updateDoc, addDoc, query, orderBy, limit, where, arrayUnion,
 } from 'firebase/firestore';
 import { parseConfig } from './parsecfg.js';
 
@@ -18,12 +18,40 @@ const lsSet = v => { try { localStorage.setItem(LS_KEY, v); } catch (e) { /* ign
 
 let app = null, auth = null, fs = null, authCb = () => {}, startedWith = null;
 
+// Firestore: база может называться «(default)» или иначе (например, «default»).
+// Ищем ту, что отвечает, и запоминаем выбор.
+const DB_KEY = 'planner.dbid';
+const dbSaved = () => { try { return localStorage.getItem(DB_KEY) || ''; } catch (e) { return ''; } };
+const dbs = {};
+let dbCfg = '', dbChecked = false;
+function openDb(id) {
+  if (dbs[id]) return dbs[id];
+  const third = id === '(default)' ? undefined : id;
+  try { dbs[id] = initializeFirestore(app, { localCache: persistentLocalCache() }, third); }
+  catch (e) { dbs[id] = initializeFirestore(app, { localCache: memoryLocalCache() }, third); }
+  return dbs[id];
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r({ code: 'unavailable' }), ms))]);
+async function dbAlive(db) {
+  try { await withTimeout(getDocFromServer(doc(db, 'meta', 'settings')), 8000); return true; }
+  catch (e) { return !(e && (e.code === 'unavailable' || e.code === 'not-found' || /does not exist/i.test(e.message || ''))); }
+}
+async function pickDb() {
+  if (dbChecked) return;
+  const ids = [...new Set([dbCfg, dbSaved(), '(default)', 'default'].filter(Boolean))];
+  for (const id of ids) {
+    const db = openDb(id);
+    if (await dbAlive(db)) { fs = db; dbChecked = true; try { localStorage.setItem(DB_KEY, id); } catch (e) { /* ignore */ } return; }
+  }
+  throw { code: 'unavailable' };
+}
+
 function start(cfg) {
   if (app) return;
   app = initializeApp(cfg);
   auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence] });
-  try { fs = initializeFirestore(app, { localCache: persistentLocalCache() }); }
-  catch (e) { fs = initializeFirestore(app, { localCache: memoryLocalCache() }); }
+  dbCfg = cfg.databaseId || '';
+  fs = openDb(dbCfg || dbSaved() || '(default)');
   startedWith = JSON.stringify(cfg);
   onAuthStateChanged(auth, u => authCb(u));
 }
@@ -64,6 +92,7 @@ export const cloud = {
   setMeta: data => setDoc(doc(fs, 'meta', 'settings'), { ...data, updated: Date.now() }, { merge: true }),
   /** Находит или создаёт учётную запись. Возвращает { acc, created } или { closed: true }. */
   async ensureAccount(user, name, platformKind) {
+    await pickDb();
     const r = doc(fs, 'accounts', user.uid);
     const s = await getDoc(r);
     if (s.exists()) return { acc: s.data(), created: false };
@@ -131,6 +160,7 @@ export function authErrorText(e) {
     'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Неверный apiKey в настройках Firebase',
     'auth/invalid-api-key': 'Неверный apiKey в настройках Firebase',
   };
+  if (c === 'unavailable') return 'База Firestore не отвечает: проверьте интернет и что база создана (Firestore Database). Окно превью в чате к серверу не подключается — откройте плагин или APK';
   if (c === 'permission-denied') return 'Нет доступа к базе — проверьте правила Firestore';
   return m[c] || 'Не удалось войти: ' + (c || (e && e.message) || 'ошибка');
 }
