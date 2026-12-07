@@ -1,13 +1,18 @@
 // Сборка: dist/www (для Android) и dist/extension (плагин Chrome).
-// Настройки Firebase можно «зашить» через переменную окружения FIREBASE_CONFIG
-// (в GitHub — секрет репозитория). Без неё настройки вводятся в самом приложении.
+// Настройки Firebase берутся из файла firebase-config.txt (если в нём есть блок firebaseConfig)
+// или из переменной окружения FIREBASE_CONFIG (в GitHub — секрет репозитория). Без неё настройки вводятся в самом приложении.
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseConfig } from '../src/parsecfg.js';
 
-const raw = (process.env.FIREBASE_CONFIG || '').trim();
-const cfg = raw ? parseConfig(raw) : null;
+const envRaw = (process.env.FIREBASE_CONFIG || '').trim();
+const fileRaw = fs.existsSync('firebase-config.txt') ? fs.readFileSync('firebase-config.txt', 'utf8').trim() : '';
+// Сначала файл firebase-config.txt в репозитории, затем секрет FIREBASE_CONFIG.
+const fileCfg = fileRaw ? parseConfig(fileRaw) : null;
+const raw = fileCfg ? fileRaw : envRaw;
+const cfg = fileCfg || (envRaw ? parseConfig(envRaw) : null);
+if (fileCfg) console.log('Firebase: настройки взяты из firebase-config.txt');
 if (raw && !cfg) {
   // Диагностика без раскрытия значений: какие признаки есть в секрете.
   const has = k => new RegExp(k).test(raw);
