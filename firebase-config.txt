@@ -1,0 +1,10 @@
+// Настройки Firebase для сборки (публичные, не секрет).
+const firebaseConfig = {
+  apiKey: "AIzaSyAlCzavhEZd0I1e8E8TLR_baXb7EqH6rvk",
+  authDomain: "notebook-bc62b.firebaseapp.com",
+  projectId: "notebook-bc62b",
+  storageBucket: "notebook-bc62b.firebasestorage.app",
+  messagingSenderId: "1062143621319",
+  appId: "1:1062143621319:web:392b7f71dae0322a28e6e2",
+  measurementId: "G-NXMFV6TJY1"
+};
