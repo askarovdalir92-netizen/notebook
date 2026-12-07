@@ -38,6 +38,7 @@ await build({
   outfile: 'dist/www/app.js', define: { __FIREBASE_CONFIG__: JSON.stringify(cfg), __PALETTES__: JSON.stringify(JSON.parse(fs.readFileSync('scripts/palettes.json', 'utf8'))) }, legalComments: 'none', logLevel: 'warning',
 });
 cp('src/index.html', 'dist/www/index.html');
+cp('src/manifest.webmanifest', 'dist/www/manifest.webmanifest');
 cp('src/theme.js', 'dist/www/theme.js');
 // Палитры: одна таблица цветов → CSS-переменные для светлой и тёмной темы.
 const PAL = JSON.parse(fs.readFileSync('scripts/palettes.json', 'utf8'));

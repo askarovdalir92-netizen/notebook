@@ -706,9 +706,21 @@ const isAdmin=()=>!!(S.acc&&S.acc.role==='admin'&&S.acc.status==='active');
 function gate(state,msg){
   const g=$('#gate');if(!state){g.hidden=true;return}g.hidden=false;$('#gform').hidden=state!=='form';$('#gmsg').hidden=state!=='msg';
   if(state==='msg'){$('#gmsgh').textContent=msg[0];$('#gmsgt').textContent=msg[1]||'';$('#gmsg .acts').hidden=!msg[2];return}
-  setGMode(gMode);$('#gcfgw').hidden=cloud.baked;
+  setGMode(gMode);fillRemembered();$('#gcfgw').hidden=cloud.baked;
   if(!cloud.baked){if(!$('#gcfg').value)$('#gcfg').value=cloud.savedText();$('#gcfgw').open=!cloud.savedText()}
   $('#glocal').hidden=cloud.baked||!!cloud.savedText();
+}
+// Запоминание входа: email хранится на устройстве, пароль — в менеджере паролей браузера/системы.
+const REMK='planner.remember';
+function fillRemembered(){
+  const r=LS.get(REMK,null);$('#grem').checked=r?r.on!==false:true;
+  if(r&&r.email&&!$('#gemail').value)$('#gemail').value=r.email;
+  if(gMode==='in'&&!$('#gpass').value&&window.PasswordCredential&&navigator.credentials){
+    navigator.credentials.get({password:true,mediation:'optional'}).then(c=>{if(c&&c.password&&!$('#gpass').value){$('#gemail').value=c.id;$('#gpass').value=c.password}}).catch(()=>{})}
+}
+function saveRemembered(email,pass){
+  const on=$('#grem').checked;LS.set(REMK,on?{on:true,email}:{on:false});
+  if(on&&window.PasswordCredential&&navigator.credentials){try{navigator.credentials.store(new PasswordCredential({id:email,password:pass,name:pendingName||email})).catch(()=>{})}catch(e){}}
 }
 function setGMode(m){gMode=m;segSet('gmode',m);$('#gnamew').hidden=m!=='up';$('#gpass2w').hidden=m!=='up';$('#gsubmit').textContent=m==='up'?'Создать аккаунт':'Войти';$('#gpass').autocomplete=m==='up'?'new-password':'current-password';$('#gerr').textContent=''}
 $('#gmode').onclick=e=>{const b=e.target.closest('button');if(b)setGMode(b.dataset.v)};
@@ -722,7 +734,7 @@ $('#gf').addEventListener('submit',async e=>{
   if(!emailOk(email))return err('Проверьте email');if(pass.length<6)return err('Пароль — минимум 6 символов');
   if(gMode==='up'){const name=$('#gname').value.trim();if(!name)return err('Укажите имя');if(pass!==$('#gpass2').value)return err('Пароли не совпадают');pendingName=name}
   err('');$('#gf').classList.add('busy');justLogged=true;
-  try{if(gMode==='up'){await cloud.signUp(email,pass);cloud.setName(pendingName).catch(()=>{})}else await cloud.signIn(email,pass);$('#gpass').value='';$('#gpass2').value=''}
+  try{if(gMode==='up'){await cloud.signUp(email,pass,$('#grem').checked);cloud.setName(pendingName).catch(()=>{});saveRemembered(email,pass)}else await cloud.signIn(email,pass,$('#grem').checked);saveRemembered(email,pass);$('#gpass').value='';$('#gpass2').value=''}
   catch(x){justLogged=false;err(authErrorText(x))}
   finally{$('#gf').classList.remove('busy')}
 });

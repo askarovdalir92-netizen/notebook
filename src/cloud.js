@@ -1,7 +1,7 @@
 // Синхронизация через Firebase: вход по email и паролю, данные в Firestore users/{uid}/items/{id}.
 import { initializeApp } from 'firebase/app';
 import {
-  initializeAuth, indexedDBLocalPersistence, onAuthStateChanged,
+  initializeAuth, indexedDBLocalPersistence, inMemoryPersistence, setPersistence, onAuthStateChanged,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, updateProfile,
 } from 'firebase/auth/web-extension';
 import {
@@ -76,8 +76,9 @@ export const cloud = {
   },
   onAuth(cb) { authCb = cb; if (!auth) cb(null); },
   user() { return auth ? auth.currentUser : null; },
-  signIn: (e, p) => signInWithEmailAndPassword(auth, e, p),
-  signUp: (e, p) => createUserWithEmailAndPassword(auth, e, p),
+  /** remember=false — сессия только до закрытия приложения. */
+  signIn: async (e, p, remember = true) => { await setPersistence(auth, remember ? indexedDBLocalPersistence : inMemoryPersistence); return signInWithEmailAndPassword(auth, e, p); },
+  signUp: async (e, p, remember = true) => { await setPersistence(auth, remember ? indexedDBLocalPersistence : inMemoryPersistence); return createUserWithEmailAndPassword(auth, e, p); },
   signOut: () => (auth ? signOut(auth) : Promise.resolve()),
   resetPassword: e => sendPasswordResetEmail(auth, e),
   setName: n => (auth && auth.currentUser ? updateProfile(auth.currentUser, { displayName: n }) : Promise.resolve()),
