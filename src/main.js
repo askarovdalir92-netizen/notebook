@@ -762,6 +762,7 @@ async function onUser(u){
   justLogged=false;
   accUnsub=cloud.watchAccount(u.uid,applyAcc,e=>gate('msg',['Нет доступа',authErrorText(e),1]));
 }
+let accTouched=false;
 function applyAcc(a){
   S.acc=a;
   if(!a){stopCloud();gate('msg',['Учётная запись не найдена','Обратитесь к администратору.',1]);return}
@@ -769,7 +770,8 @@ function applyAcc(a){
   if(a.status==='blocked'){stopCloud();gate('msg',['Доступ закрыт','Ваша учётная запись заблокирована администратором.',1]);return}
   gate(null);if(S.mode!=='cloud'){startCloud();startTeam()}
   $('#tabAdm').hidden=!isAdmin();if(isAdmin())admStart();else admStop();
-  touchAcc(true);render();
+  // Отметка активности — один раз за запуск, иначе запись в аккаунт снова вызывает applyAcc (бесконечный цикл).
+  if(!accTouched){accTouched=true;touchAcc(true)}render();
 }
 function touchAcc(force){
   if(S.mode!=='cloud'||!uid||!isActive())return;const now=Date.now(),w=now-7*864e5;

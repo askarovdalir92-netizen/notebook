@@ -161,6 +161,7 @@ export function authErrorText(e) {
     'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Неверный apiKey в настройках Firebase',
     'auth/invalid-api-key': 'Неверный apiKey в настройках Firebase',
   };
+  if (c === 'resource-exhausted') return 'Исчерпан бесплатный дневной лимит базы Firebase. Он обновится в 13:00 по Алматы (полночь по Калифорнии)';
   if (c === 'unavailable') return 'База Firestore не отвечает: проверьте интернет и что база создана (Firestore Database). Окно превью в чате к серверу не подключается — откройте плагин или APK';
   if (c === 'permission-denied') return 'Нет доступа к базе — проверьте правила Firestore';
   return m[c] || 'Не удалось войти: ' + (c || (e && e.message) || 'ошибка');
