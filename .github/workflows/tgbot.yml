@@ -1,0 +1,39 @@
+# Telegram-бот ежедневника: бесплатно, без Cloud Functions.
+# Запуск каждые 5 минут, каждый сеанс работает ~5 минут: отвечает на сообщения и шлёт напоминания.
+# Нужны секреты репозитория: TELEGRAM_TOKEN (от @BotFather) и FIREBASE_SERVICE_ACCOUNT (JSON ключа сервисного аккаунта Firebase).
+name: Telegram-бот
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: tgbot
+  cancel-in-progress: false
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Проверка секретов
+        id: chk
+        env:
+          T: ${{ secrets.TELEGRAM_TOKEN }}
+          S: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$T" ] || [ -z "$S" ]; then echo "::notice::Бот не настроен: добавьте секреты TELEGRAM_TOKEN и FIREBASE_SERVICE_ACCOUNT"; echo "ok=0" >> "$GITHUB_OUTPUT"; else echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.chk.outputs.ok == '1'
+      - uses: actions/setup-node@v4
+        if: steps.chk.outputs.ok == '1'
+        with:
+          node-version: 22
+      - name: Установка
+        if: steps.chk.outputs.ok == '1'
+        run: npm ci --prefix functions --omit=dev --no-audit --no-fund
+      - name: Работа бота
+        if: steps.chk.outputs.ok == '1'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIRESTORE_DB: default
+        run: node functions/runner.cjs
