@@ -38,6 +38,8 @@ async function dbAlive(db) {
 }
 async function pickDb() {
   if (dbChecked) return;
+  // База указана в настройках или уже найдена раньше — без проверочных запросов.
+  if (dbCfg || dbSaved()) { dbChecked = true; return; }
   const ids = [...new Set([dbCfg, dbSaved(), '(default)', 'default'].filter(Boolean))];
   for (const id of ids) {
     const db = openDb(id);

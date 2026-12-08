@@ -6,5 +6,6 @@ const firebaseConfig = {
   storageBucket: "notebook-bc62b.firebasestorage.app",
   messagingSenderId: "1062143621319",
   appId: "1:1062143621319:web:392b7f71dae0322a28e6e2",
-  measurementId: "G-NXMFV6TJY1"
+  measurementId: "G-NXMFV6TJY1",
+  databaseId: "default"
 };

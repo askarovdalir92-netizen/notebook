@@ -752,8 +752,13 @@ async function onUser(u){
   stopData();
   if(!u){S.acc=null;uid=null;$('#tabAdm').hidden=true;
     if(LS.get('planner.localOnly',false)&&!cloud.savedText()&&!cloud.baked){gate(null);useLocal()}else{render();gate('form')}return}
-  LS.set('planner.localOnly',false);uid=u.uid;gate('msg',['Проверяем доступ…','Подключаемся к серверу']);
-  let res;try{res=await cloud.ensureAccount(u,pendingName,platform.kind)}catch(e){gate('msg',['Нет связи с сервером',authErrorText(e),1]);return}
+  LS.set('planner.localOnly',false);uid=u.uid;
+  // Быстрый запуск: если доступ уже подтверждён на этом устройстве, открываем сразу, а сервер проверяем в фоне.
+  const cached=LS.get('planner.acc.'+u.uid,null),fast=!!(cached&&cached.status==='active');
+  if(fast)applyAcc(cached);else gate('msg',['Проверяем доступ…','Подключаемся к серверу']);
+  let res;try{res=await cloud.ensureAccount(u,pendingName,platform.kind)}catch(e){
+    if(fast){setStatus('warn','Нет связи с сервером — работаем офлайн, синхронизируем позже');accUnsub=cloud.watchAccount(u.uid,applyAcc,()=>{});return}
+    gate('msg',['Нет связи с сервером',authErrorText(e),1]);return}
   pendingName='';
   if(res.closed){gate('msg',['Регистрация закрыта','Администратор закрыл регистрацию новых пользователей.',1]);return}
   if(res.created)cloud.log(u,'register',platform.kind).catch(()=>{});
@@ -764,7 +769,7 @@ async function onUser(u){
 }
 let accTouched=false;
 function applyAcc(a){
-  S.acc=a;
+  S.acc=a;if(uid){if(a)LS.set('planner.acc.'+uid,{status:a.status,role:a.role,name:a.name||'',email:a.email||''});else LS.set('planner.acc.'+uid,null)}
   if(!a){stopCloud();gate('msg',['Учётная запись не найдена','Обратитесь к администратору.',1]);return}
   if(a.status==='pending'){stopCloud();gate('msg',['Заявка отправлена',`Администратор должен одобрить доступ для ${a.email}. Экран обновится сам, как только это произойдёт.`,1]);return}
   if(a.status==='blocked'){stopCloud();gate('msg',['Доступ закрыт','Ваша учётная запись заблокирована администратором.',1]);return}
