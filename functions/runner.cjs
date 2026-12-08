@@ -6,12 +6,27 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { makeBot } = require('./bot.cjs');
 
 const token = (process.env.TELEGRAM_TOKEN || '').trim();
-let sa;
-try { sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || ''); } catch (e) { sa = null; }
+// Ключ читается устойчиво: лишний текст вокруг, «умные» кавычки, переносы строк внутри private_key.
+function readSA(raw) {
+  let t = String(raw || '').trim().replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'");
+  if (!t.includes('{') && /^[A-Za-z0-9+/=\s]+$/.test(t) && t.length > 100) { try { t = Buffer.from(t, 'base64').toString('utf8'); } catch (e) { /* не base64 */ } }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  try { const o = JSON.parse(t); if (o.private_key) return o; } catch (e) { /* разбираем по полям */ }
+  const f = k => { const m = t.match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)"')); return m ? m[1] : ''; };
+  const pk = (t.match(/"private_key"\s*:\s*"([\s\S]*?)"\s*[,}]/) || [])[1] || '';
+  const o = { project_id: f('project_id'), client_email: f('client_email'), private_key: pk.replace(/\\n/g, '\n') };
+  return o.private_key.includes('PRIVATE KEY') && o.client_email ? o : null;
+}
+const rawSA = process.env.FIREBASE_SERVICE_ACCOUNT || '';
+const sa = readSA(rawSA);
+if (!sa) console.error('Диагностика ключа:', JSON.stringify({ length: rawSA.length, lines: rawSA.split('\n').length, braces: (rawSA.match(/[{}]/g) || []).length,
+  private_key: /private_key/.test(rawSA), client_email: /client_email/.test(rawSA), project_id: /project_id/.test(rawSA), BEGIN: /BEGIN PRIVATE KEY/.test(rawSA),
+  type: /service_account/.test(rawSA), smart: (rawSA.match(/[“”«»‘’]/g) || []).length, first: rawSA.trim().slice(0, 1) === '{' ? '{' : 'другое' }));
 if (!token) { console.error('Нет секрета TELEGRAM_TOKEN'); process.exit(1); }
 if (!sa || !sa.private_key) { console.error('Секрет FIREBASE_SERVICE_ACCOUNT пуст или это не JSON ключа сервисного аккаунта'); process.exit(1); }
 
-const app = admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id });
+const app = admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id || 'notebook-bc62b' });
 const dbId = (process.env.FIRESTORE_DB || 'default').trim();
 const db = dbId === '(default)' ? getFirestore(app) : getFirestore(app, dbId);
 const bot = makeBot(db, token);
