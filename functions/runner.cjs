@@ -40,6 +40,10 @@ const stateRef = db.doc('meta/tgbot');
   // Имя бота — в настройки, чтобы в приложении появилась кнопка «Подключить Telegram».
   const meta = await db.doc('meta/settings').get();
   if (!meta.exists || meta.data().tgBot !== me.result.username) await db.doc('meta/settings').set({ tgBot: me.result.username }, { merge: true });
+  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' && ai) {
+    try { const r = await ai.parse({ text: 'Созвон с банком завтра в 15' }); console.log('ИИ: работает —', r && r.title ? `«${r.title}», ${r.date} ${r.start || ''}` : 'ответ без записи'); }
+    catch (e) { console.log('ИИ: недоступен —', String(e.message).slice(0, 300)); }
+  }
   await bot.tg('deleteWebhook', {});
   await bot.tg('setMyCommands', { commands: [{ command: 'today', description: 'План на сегодня' }, { command: 'week', description: 'Неделя' }, { command: 'help', description: 'Как добавлять задачи' }] });
 
