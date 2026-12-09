@@ -39,11 +39,11 @@ const tagColor=it=>{for(const t of it.tags||[]){const c=S.set.tagColors[t];if(/^
 const tcStyle=it=>{const c=tagColor(it);return c?`--tc:${c}`:''};
 
 /* ---------- хранение и синхронизация ---------- */
-const FIELDS=['type','title','date','start','end','priority','tags','remind','comment','done','created','updated','repeat','exdates','doneDates','subtasks','people','place','goalId','focusDate','deletedAt'];
+const FIELDS=['type','title','date','start','end','priority','tags','remind','comment','done','created','updated','repeat','exdates','doneDates','subtasks','people','place','goalId','focusDate','deletedAt','stage','rank'];
 const TEAMF=['owner','ownerName','assignee','assigneeName'];
 function clean(it){const o={kind:'item'};for(const f of FIELDS)o[f]=it[f]===undefined?null:it[f];
   o.tags=[...(it.tags||[])];o.people=[...(it.people||[])];o.exdates=[...(it.exdates||[])];o.doneDates=[...(it.doneDates||[])];
-  o.subtasks=(it.subtasks||[]).map(s=>({id:s.id,t:s.t,done:!!s.done}));o.repeat=isRec(it)?{freq:it.repeat.freq,until:it.repeat.until||null}:null;o.done=!!it.done;return o}
+  o.subtasks=(it.subtasks||[]).map(s=>({id:s.id,t:s.t,done:!!s.done,who:s.who||null}));o.repeat=isRec(it)?{freq:it.repeat.freq,until:it.repeat.until||null}:null;o.done=!!it.done;return o}
 function teamFields(o,it){for(const f of TEAMF)o[f]=it[f]??null;o.members=[...new Set(it.members||[])];return o}
 const cleanTeam=it=>teamFields(clean(it),it);
 const clone=it=>JSON.parse(JSON.stringify(it));
@@ -195,10 +195,10 @@ function render(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
   if(S.tab==='adm'&&!isAdmin())S.tab='cal';
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
-  for(const [t,sel] of [['day','#today'],['cal','#cal'],['list','#list'],['ov','#ovw'],['goals','#goals'],['adm','#adm']])$(sel).hidden=S.tab!==t;
+  for(const [t,sel] of [['day','#today'],['cal','#cal'],['list','#list'],['board','#board'],['ov','#ovw'],['goals','#goals'],['adm','#adm']])$(sel).hidden=S.tab!==t;
   document.querySelectorAll('.trn').forEach(e=>e.textContent=S.trash.length||'');
   $('#gcnt').textContent=S.goals.filter(g=>g.status!=='done').length||'';
-  if(S.tab==='day')renderToday();else if(S.tab==='cal')renderCal();else if(S.tab==='list')renderList();else if(S.tab==='goals')renderGoals();else if(S.tab==='adm')renderAdm();else renderOv();
+  if(S.tab==='day')renderToday();else if(S.tab==='cal')renderCal();else if(S.tab==='list')renderList();else if(S.tab==='board')renderBoard();else if(S.tab==='goals')renderGoals();else if(S.tab==='adm')renderAdm();else renderOv();
   if(!$('#cd').hidden)renderClose();if(!$('#tr').hidden)renderTrash();if(!$('#wk').hidden)renderWeek();
   touchAcc();
   const late=S.items.filter(it=>isLate({it,k:it.date,done:it.done})).length,badge=String(td.length+late||'');
@@ -710,6 +710,150 @@ function goalCard(g){
   ${open.length?`<div class="gtasks">Задачи в работе: ${open.length}${tl}</div>`:''}
   <div class="gacts">${g.status!=='done'?`<button class="btn sm" data-gtask="${esc(g.id)}">+ задача</button>`:''}<button class="btn sm" data-goal="${esc(g.id)}">Изменить</button></div></div>`;
 }
+/* ---------- Доска (канбан): колонки, перетаскивание, декомпозиция, ответственные ---------- */
+const STAGES=[['todo','К выполнению'],['doing','В работе'],['review','На проверке'],['done','Готово']];
+const BF=LS.get('planner.boardF',{who:'',q:''});let bOpen=null,bDrag=null,bBusy=false;
+const stageOf=it=>it.done?'done':(STAGES.some(([k])=>k===it.stage)&&it.stage!=='done'?it.stage:'todo');
+const rankOf=it=>typeof it.rank==='number'?it.rank:(it.created||0);
+const initial=n=>esc(((n||'?').trim()[0]||'?').toUpperCase());
+function boardItems(){
+  const old=Date.now()-14*864e5,q=(BF.q||'').toLowerCase();
+  return S.items.filter(it=>it.kind!=='goal'&&it.type!=='meeting'&&!isRec(it)&&!it.deletedAt&&(!it.done||(it.updated||0)>old)).filter(it=>{
+    if(BF.who==='me'&&!(it.assignee?it.assignee===uid:(!it.shared||it.owner===uid)))return false;
+    if(BF.who==='byme'&&!(it.shared&&it.owner===uid&&it.assignee&&it.assignee!==uid))return false;
+    if(BF.who&&BF.who!=='me'&&BF.who!=='byme'&&it.assignee!==BF.who&&!(it.subtasks||[]).some(s=>s.who===BF.who))return false;
+    if(q&&!([it.title,it.comment,...(it.tags||[]),...(it.subtasks||[]).map(s=>s.t)].join(' ')).toLowerCase().includes(q))return false;
+    return true});
+}
+function whoName(id){return id===uid?'Я':(dirName(id)||'участник')}
+function avatar(id,title){if(!id)return '';return `<span class="kav${id===uid?' me':''}" title="${esc(title||whoName(id))}">${initial(whoName(id))}</span>`}
+function cardHTML(it){
+  const subs=it.subtasks||[],sd=subs.filter(x=>x.done).length,o={it,k:it.date,done:it.done},late=isLate(o);
+  const owner=it.assignee||(it.shared?it.owner:uid),open=bOpen===it.id,canEdit=!it.shared||it.owner===uid;
+  const pr=it.priority&&it.priority!=='normal'?`<i class="kp p-${esc(it.priority)}" title="${esc(PR[it.priority]?.n||'')}"></i>`:'';
+  let h=`<div class="kc${open?' open':''}${late?' late':''}" data-kc="${esc(it.id)}"><div class="kct">${pr}<span class="kti">${esc(it.title||'Без названия')}</span>${avatar(owner,'Ответственный: '+whoName(owner))}</div>
+  <div class="kcm">${it.date?`<span class="kd${late?' late':''}">${esc(dayLabel(it.date))}${it.start?' '+esc(it.start):''}</span>`:''}${subs.length?`<span class="ksp"><i style="width:${Math.round(sd/subs.length*100)}%"></i></span><span>${sd}/${subs.length}</span>`:''}${(it.tags||[]).slice(0,2).map(t=>`<span class="ktg">#${esc(t)}</span>`).join('')}${it.shared&&it.owner!==uid?`<span class="kfrom">от ${esc(it.ownerName||'коллеги')}</span>`:''}</div>`;
+  if(open){
+    const cl=colleagues(),opt=(sel,none)=>`<option value="">${none}</option><option value="${esc(uid)}"${sel===uid?' selected':''}>Я</option>`+cl.map(u=>`<option value="${esc(u.uid)}"${sel===u.uid?' selected':''}>${esc(u.name||u.email)}</option>`).join('');
+    h+=`<div class="kx">
+      ${teamOn()||it.shared?`<label class="kfl">Ответственный<select data-kasg="${esc(it.id)}"${canEdit?'':' disabled'}>${opt(it.assignee||'', it.shared&&it.owner!==uid?esc(it.ownerName||'автор'):'Я (не назначен)')}</select></label>`:''}
+      <div class="ksubs">${subs.map(x=>`<div class="ksi${x.done?' dn':''}"><input type="checkbox" data-ksck="${esc(x.id)}"${x.done?' checked':''} aria-label="Готово"><span>${esc(x.t)}</span>
+        ${teamOn()||it.shared?`<select class="kwho" data-kswho="${esc(x.id)}" title="Кто делает"${canEdit?'':' disabled'}>${opt(x.who||'','—')}</select>`:''}
+        ${canEdit?`<button type="button" class="kib" data-kspl="${esc(x.id)}" title="Сделать отдельной карточкой">↗</button><button type="button" class="kib" data-ksdel="${esc(x.id)}" title="Удалить">×</button>`:''}</div>`).join('')}</div>
+      <form class="kadd" data-ksadd="${esc(it.id)}"><input placeholder="Подзадача… (Enter)" maxlength="200"><button class="btn sm">Добавить</button></form>
+      <div class="kbtns">${sample?`<button type="button" class="btn sm" data-kai="${esc(it.id)}">✨ Разбить с ИИ</button>`:''}<button type="button" class="btn sm" data-kopen="${esc(it.id)}">Открыть полностью</button></div>
+    </div>`;
+  }
+  return h+'</div>';
+}
+function renderBoard(){
+  const el=$('#board'),items=boardItems(),cl=colleagues();
+  const cols=STAGES.map(([k,n])=>{const arr=items.filter(it=>stageOf(it)===k).sort((a,b)=>rankOf(a)-rankOf(b));
+    return `<div class="kcol" data-kcol="${k}"><div class="kh"><b>${n}</b><small>${arr.length}</small></div><div class="kl" data-kl="${k}">${arr.map(cardHTML).join('')||'<div class="kempty">Перетащите сюда</div>'}</div>
+    ${k!=='done'?`<form class="kq" data-kq="${k}"><input placeholder="+ Новая задача" maxlength="200"></form>`:''}</div>`}).join('');
+  el.innerHTML=`<div class="kbar"><input class="fi" id="kq" placeholder="Поиск по доске" value="${esc(BF.q||'')}">
+    <select class="fi" id="kwho"><option value="">Все ответственные</option><option value="me"${BF.who==='me'?' selected':''}>Мои</option>${teamOn()?`<option value="byme"${BF.who==='byme'?' selected':''}>Поручено мной</option>`+cl.map(u=>`<option value="${esc(u.uid)}"${BF.who===u.uid?' selected':''}>${esc(u.name||u.email)}</option>`).join(''):''}</select>
+    <span class="hint2 khint">Перетаскивайте карточки между колонками${matchMedia('(pointer:coarse)').matches?' (удерживайте палец)':''}. Нажмите на карточку — подзадачи и ответственные.</span></div>
+    <div class="kb">${cols}</div>`;
+}
+function bSave(it,patch){const c=clone(it);Object.assign(c,patch);save(c)}
+function ensureMembers(c,ids){
+  ids=ids.filter(x=>x&&x!==uid);if(!ids.length)return true;
+  if(c.shared&&c.owner!==uid){toast('Добавлять участников может только автор');return false}
+  if(!c.shared){hardDeletePersonal(c.id);c.shared=true;c.owner=uid;c.ownerName=myName();c.members=[uid];c.assignee=c.assignee||null}
+  c.members=[...new Set([...(c.members||[]),uid,...ids])];return true;
+}
+function setAssignee(it,asg){
+  const c=clone(it);if(c.shared&&c.owner!==uid){toast('Менять ответственного может только автор');return}
+  if(asg===uid)asg=null;
+  if(asg&&!ensureMembers(c,[asg]))return;
+  if(c.shared){c.assignee=asg;c.assigneeName=asg?dirName(asg):null}
+  save(c);toast(asg?'Ответственный: '+dirName(asg):'Ответственный: вы');
+}
+function moveCard(id,stage,before){
+  const it=findIt(id);if(!it)return;
+  const arr=boardItems().filter(x=>stageOf(x)===stage&&x.id!==id).sort((a,b)=>rankOf(a)-rankOf(b));
+  const i=before?arr.findIndex(x=>x.id===before):-1,next=i>=0?arr[i]:null,prev=i>=0?arr[i-1]:arr[arr.length-1];
+  const rank=next&&prev?(rankOf(prev)+rankOf(next))/2:next?rankOf(next)-1000:prev?rankOf(prev)+1000:Date.now();
+  const c=clone(it);c.rank=rank;c.stage=stage;
+  if(stage==='done'&&!c.done){c.done=true;(c.subtasks||[]).forEach(x=>x.done=true)}else if(stage!=='done'&&c.done)c.done=false;
+  save(c);
+}
+// Клики и формы на доске.
+$('#board').addEventListener('click',async e=>{
+  if(bDrag&&bDrag.moved)return;const t=e.target;let el;
+  if(t.closest('select,input,form'))return;
+  if(el=t.closest('[data-kopen]')){const it=findIt(el.dataset.kopen);if(it)openEd(it,false,it.date);return}
+  if(el=t.closest('[data-ksdel]')){const it=findIt(el.closest('[data-kc]').dataset.kc);if(it)bSave(it,{subtasks:it.subtasks.filter(x=>x.id!==el.dataset.ksdel)});return}
+  if(el=t.closest('[data-kspl]')){const it=findIt(el.closest('[data-kc]').dataset.kc);if(!it)return;const sb=it.subtasks.find(x=>x.id===el.dataset.kspl);if(!sb)return;
+    const n={...blank(),title:sb.t,stage:stageOf(it)==='done'?'todo':stageOf(it),rank:rankOf(it)+1,tags:[...(it.tags||[])],goalId:it.goalId||null,priority:it.priority||'normal',date:it.date||null,comment:'Из задачи: '+(it.title||'')};
+    bSave(it,{subtasks:it.subtasks.filter(x=>x.id!==sb.id)});
+    if(sb.who&&sb.who!==uid){const c=clone(n);if(ensureMembers(c,[sb.who])){c.assignee=sb.who;c.assigneeName=dirName(sb.who)}save(c)}else save(n);
+    toast('Подзадача стала отдельной карточкой');return}
+  if(el=t.closest('[data-kai]')){if(bBusy)return;const it=findIt(el.dataset.kai);if(!it||!sample)return;bBusy=true;el.textContent='Думаю…';el.disabled=true;
+    try{const r=await sample.json(`Разбей задачу на 3–7 конкретных шагов (подзадач), каждый — короткое действие с глаголом, по-русски.
+Задача: """${(it.title||'').slice(0,300)}"""${it.comment?`\nДетали: """${it.comment.slice(0,1000)}"""`:''}${(it.subtasks||[]).length?`\nУже есть шаги (не повторяй): ${it.subtasks.map(x=>x.t).join('; ').slice(0,800)}`:''}
+Ответь только JSON: {"subtasks":["шаг 1","шаг 2"]}`);
+      const add=(r&&Array.isArray(r.subtasks)?r.subtasks:[]).map(x=>String(x).trim().slice(0,200)).filter(Boolean).slice(0,10);
+      const cur=findIt(it.id)||it;if(add.length)bSave(cur,{subtasks:[...(cur.subtasks||[]),...add.map(x=>({id:newId(),t:x,done:false,who:null}))]});else toast('ИИ не предложил шагов');
+    }catch(err){toast(err&&err.code==='not_enabled'?'ИИ не включён в проекте Firebase (AI Logic)':'ИИ сейчас недоступен')}finally{bBusy=false}return}
+  if(el=t.closest('[data-kc]')){if(t.closest('.kx'))return;bOpen=bOpen===el.dataset.kc?null:el.dataset.kc;renderBoard()}
+});
+$('#board').addEventListener('change',e=>{const t=e.target,card=t.closest('[data-kc]');
+  if(t.id==='kwho'){BF.who=t.value;LS.set('planner.boardF',BF);renderBoard();return}
+  if(!card)return;const it=findIt(card.dataset.kc);if(!it)return;
+  if(t.dataset.kasg!==undefined){setAssignee(it,t.value||null);return}
+  if(t.dataset.ksck){const c=clone(it),x=c.subtasks.find(y=>y.id===t.dataset.ksck);if(x){x.done=t.checked;save(c)}return}
+  if(t.dataset.kswho){const c=clone(it),x=c.subtasks.find(y=>y.id===t.dataset.kswho);if(!x)return;const w=t.value||null;
+    if(w&&w!==uid&&!ensureMembers(c,[w])){renderBoard();return}x.who=w;save(c);if(w&&w!==uid)toast(dirName(w)+' видит эту задачу и свою подзадачу')}
+});
+$('#board').addEventListener('input',e=>{if(e.target.id==='kq'){BF.q=e.target.value;LS.set('planner.boardF',BF);const pos=e.target.selectionStart;renderBoard();const q=$('#kq');q.focus();q.setSelectionRange(pos,pos)}});
+$('#board').addEventListener('submit',e=>{const f=e.target;e.preventDefault();const inp=f.querySelector('input'),v=inp.value.trim();if(!v)return;
+  if(f.dataset.kq){const arr=boardItems().filter(x=>stageOf(x)===f.dataset.kq);const r=parseLocal(v);
+    const n={...blank(),title:r.title||v,date:r.date||null,start:r.start,end:r.end,priority:r.priority||'normal',tags:r.tags||[],stage:f.dataset.kq,rank:arr.length?Math.max(...arr.map(rankOf))+1000:Date.now()};
+    save(n);setTimeout(()=>{const q=document.querySelector(`[data-kq="${f.dataset.kq}"] input`);if(q)q.focus()},0);return}
+  if(f.dataset.ksadd){const it=findIt(f.dataset.ksadd);if(!it)return;bSave(it,{subtasks:[...(it.subtasks||[]),{id:newId(),t:v.slice(0,200),done:false,who:null}]});setTimeout(()=>{const q=document.querySelector(`[data-ksadd="${it.id}"] input`);if(q)q.focus()},0)}
+});
+// Перетаскивание указателем: мышь — сразу после сдвига, палец — после удержания 300 мс (иначе это прокрутка).
+$('#board').addEventListener('pointerdown',e=>{
+  const card=e.target.closest('[data-kc]');if(!card||e.button>0||e.target.closest('.kx,select,input,button,form'))return;
+  const touch=e.pointerType!=='mouse',r=card.getBoundingClientRect();
+  bDrag={id:card.dataset.kc,card,x0:e.clientX,y0:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,w:r.width,moved:false,ready:!touch,pid:e.pointerId,timer:null};
+  if(touch)bDrag.timer=setTimeout(()=>{if(bDrag&&!bDrag.moved){bDrag.ready=true;card.classList.add('lift');navigator.vibrate&&navigator.vibrate(15);bStartDrag(e.clientX,e.clientY)}},300);
+});
+function bStartDrag(x,y){const d=bDrag;if(!d||d.moved)return;d.moved=true;
+  try{d.card.setPointerCapture(d.pid)}catch(e){}
+  const g=d.card.cloneNode(true);g.classList.add('kghost');g.style.width=d.w+'px';document.body.appendChild(g);d.ghost=g;
+  const ph=document.createElement('div');ph.className='kph';ph.style.height=d.card.offsetHeight+'px';d.card.after(ph);d.ph=ph;d.card.classList.add('kgone');
+  document.body.classList.add('kdragging');bPosDrag(x,y)}
+function bPosDrag(x,y){const d=bDrag;d.ghost.style.transform=`translate(${x-d.dx}px,${y-d.dy}px) rotate(2deg)`;
+  d.ghost.style.display='none';const under=document.elementFromPoint(x,y);d.ghost.style.display='';
+  const list=under&&under.closest('[data-kcol]')?.querySelector('[data-kl]');
+  document.querySelectorAll('.kcol.over').forEach(c=>c.classList.remove('over'));
+  if(!list)return;list.closest('.kcol').classList.add('over');
+  const cards=[...list.querySelectorAll('[data-kc]:not(.kgone)')];const after=cards.find(c=>{const r=c.getBoundingClientRect();return y<r.top+r.height/2});
+  const emp=list.querySelector('.kempty');if(emp)emp.remove();
+  if(after)list.insertBefore(d.ph,after);else list.appendChild(d.ph);
+  // Прокрутка доски у краёв (на телефоне колонки листаются по горизонтали).
+  const kb=document.querySelector('.kb');if(kb){const r=kb.getBoundingClientRect();if(x>r.right-40)kb.scrollLeft+=14;else if(x<r.left+40)kb.scrollLeft-=14}
+  if(y>innerHeight-50)scrollBy(0,14);else if(y<70)scrollBy(0,-14);
+}
+addEventListener('pointermove',e=>{const d=bDrag;if(!d||e.pointerId!==d.pid)return;
+  if(!d.moved){const far=Math.abs(e.clientX-d.x0)+Math.abs(e.clientY-d.y0)>6;if(!far)return;if(!d.ready){clearTimeout(d.timer);bDrag=null;return}bStartDrag(e.clientX,e.clientY)}
+  e.preventDefault();bPosDrag(e.clientX,e.clientY)},{passive:false});
+function bEndDrag(e,cancel){const d=bDrag;if(!d||(e&&e.pointerId!==d.pid))return;clearTimeout(d.timer);d.card.classList.remove('lift');
+  if(!d.moved){bDrag=null;return}
+  const list=d.ph&&d.ph.closest('[data-kl]'),stage=list&&list.dataset.kl,next=d.ph&&d.ph.nextElementSibling&&d.ph.nextElementSibling.dataset?d.ph.nextElementSibling.dataset.kc:null;
+  d.ghost.remove();document.body.classList.remove('kdragging');document.querySelectorAll('.kcol.over').forEach(c=>c.classList.remove('over'));
+  setTimeout(()=>{bDrag=null},0);
+  if(cancel||!stage){renderBoard();return}
+  moveCard(d.id,stage,next&&next!==d.id?next:null);
+}
+// На iPhone/Android после удержания блокируем прокрутку страницы, иначе браузер отменит перетаскивание.
+document.addEventListener('touchmove',e=>{if(bDrag&&bDrag.ready)e.preventDefault()},{passive:false});
+addEventListener('pointerup',e=>bEndDrag(e,false));addEventListener('pointercancel',e=>bEndDrag(e,true));
+addEventListener('contextmenu',e=>{if(bDrag&&bDrag.ready&&e.target.closest&&e.target.closest('[data-kc]'))e.preventDefault()});
+
 function renderGoals(){
   const v=S.gview,list=S.goals.filter(g=>v==='all'||(v==='done'?g.status==='done':g.status!=='done')).sort((a,b)=>(a.status==='done')-(b.status==='done')||(a.deadline||'9').localeCompare(b.deadline||'9'));
   $('#goals').innerHTML=`<div class="ghead"><div class="seg">${[['active','Активные'],['done','Достигнутые'],['all','Все']].map(([k,l])=>`<button data-gview="${k}" class="${v===k?'on':''}">${l}</button>`).join('')}</div><button class="btn pri sm" data-gnew="1">Новая цель</button></div>

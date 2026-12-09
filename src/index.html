@@ -394,6 +394,40 @@ details.dn>summary:hover{background:var(--paper)}
 .gm small{color:var(--mute)}.gm.pend{background:transparent;border:1px dashed var(--line)}
 .gm button{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
 .gm button:hover{color:var(--coral)}
+
+/* Доска */
+.kbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.kbar .fi{width:auto}.kbar #kq{flex:1;min-width:160px}.kbar #kwho{flex:0 1 220px}.kbar .khint{flex-basis:100%;font-size:12px}
+.kb{display:grid;grid-template-columns:repeat(4,minmax(230px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.kcol{background:var(--paper);border-radius:14px;padding:8px;min-height:120px;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start;transition:box-shadow .15s}
+.kcol.over{box-shadow:inset 0 0 0 2px var(--blue-ink)}
+.kh{display:flex;align-items:center;gap:6px;padding:4px 6px;font-size:14px}.kh small{color:var(--mute);background:var(--card);border-radius:999px;padding:0 7px}
+.kcol[data-kcol=doing] .kh b::before,.kcol[data-kcol=review] .kh b::before,.kcol[data-kcol=done] .kh b::before,.kcol[data-kcol=todo] .kh b::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:middle;background:var(--mute)}
+.kcol[data-kcol=doing] .kh b::before{background:var(--blue-ink)}.kcol[data-kcol=review] .kh b::before{background:#e0a100}.kcol[data-kcol=done] .kh b::before{background:#2e9e5b}
+.kl{display:flex;flex-direction:column;gap:6px;min-height:40px}
+.kempty{border:1px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--mute);font-size:12px}
+.kc{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:9px 10px;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:box-shadow .15s,transform .15s}
+.kc:hover{box-shadow:0 2px 10px rgba(0,0,0,.08)}.kc.open{cursor:default;box-shadow:0 4px 18px rgba(0,0,0,.12)}.kc.late{border-left:3px solid var(--coral)}
+.kc.lift{transform:scale(1.03);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.kcol[data-kcol=done] .kti{text-decoration:line-through;color:var(--mute)}
+.kct{display:flex;gap:7px;align-items:flex-start}.kti{flex:1;font-size:14px;font-weight:600;line-height:1.3;word-break:break-word}
+.kp{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none}.kp.p-urgent{background:var(--coral)}.kp.p-high{background:#e0a100}.kp.p-low{background:var(--line)}
+.kav{flex:none;width:22px;height:22px;border-radius:50%;background:var(--blue-ink);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}.kav.me{background:var(--mute)}
+.kcm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:var(--mute)}.kcm:empty{display:none}
+.kd.late{color:var(--coral);font-weight:600}.ktg{color:var(--blue-ink)}.kfrom{font-style:italic}
+.ksp{width:46px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}.ksp i{display:block;height:100%;background:#2e9e5b}
+.kx{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px;cursor:default}
+.kfl{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute)}.kfl select,.kwho{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--card);color:inherit}
+.ksubs{display:flex;flex-direction:column;gap:4px}.ksi{display:flex;align-items:center;gap:6px;font-size:13px}.ksi span{flex:1;word-break:break-word}.ksi.dn span{text-decoration:line-through;color:var(--mute)}
+.ksi input[type=checkbox]{width:16px;height:16px;margin:0;flex:none}.kwho{max-width:110px;padding:2px 4px;font-size:12px}
+.kib{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;padding:0 3px}.kib:hover{color:var(--blue-ink)}
+.kadd{display:flex;gap:6px}.kadd input{flex:1;min-width:0;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--card);color:inherit}
+.kbtns{display:flex;gap:6px;flex-wrap:wrap}
+.kq input{width:100%;font:inherit;font-size:13px;border:1px dashed transparent;border-radius:9px;padding:7px 9px;background:transparent;color:inherit}.kq input:hover,.kq input:focus{border-color:var(--line);background:var(--card);outline:none}
+.kph{border:2px dashed var(--blue-ink);border-radius:11px;opacity:.5;background:transparent}
+.kgone{display:none}
+.kghost{position:fixed;left:0;top:0;z-index:999;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,.25);opacity:.96;cursor:grabbing}
+body.kdragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
+@media (max-width:760px){.kb{grid-template-columns:repeat(4,86vw);gap:10px;scroll-snap-type:x mandatory}}
 </style></head><body>
 <header class="top">
   <div class="top-in">
@@ -411,6 +445,7 @@ details.dn>summary:hover{background:var(--paper)}
     <button class="tab" data-tab="day">Мой день</button>
     <button class="tab" data-tab="cal">Календарь</button>
     <button class="tab" data-tab="list">Задачи <small id="cnt"></small></button>
+    <button class="tab" data-tab="board">Доска</button>
     <button class="tab" data-tab="goals">Цели <small id="gcnt"></small></button>
     <button class="tab" data-tab="ov">Обзор</button>
     <button class="tab" data-tab="adm" id="tabAdm" hidden>Админка <small id="acnt"></small></button>
@@ -447,6 +482,7 @@ details.dn>summary:hover{background:var(--paper)}
     </div>
     <div id="lr"></div>
   </section>
+  <section id="board" hidden></section>
   <section id="goals" hidden></section>
   <section id="ovw" hidden></section>
   <section id="adm" hidden></section>
