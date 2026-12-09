@@ -373,6 +373,27 @@ body.quick .top,body.quick main{visibility:hidden}
 @media(max-width:600px){.star{width:30px}.pp{width:32px}.ck{width:40px}.top-in{flex-wrap:nowrap;align-items:flex-start;padding-right:0}.td{flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:0}.td .wd{font-size:13px}.sum{font-size:13px;line-height:1.3}.tact{gap:5px;flex:none}.ic{width:36px;height:36px;border-radius:11px}.ic svg{width:18px;height:18px}.top::after{display:none}.bar{padding-right:0}h1{font-size:22px}.mc{min-height:62px;padding:4px}.mi,.more{display:none}.dots{display:flex}.range{font-size:15px;width:100%;order:-1;margin:0}
 .fg{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fg .d,.fg .h2{grid-column:1/-1}.md{padding:16px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.trow{grid-template-columns:minmax(0,1fr) auto}.tbar{grid-column:1/-1;grid-row:2}.tab{padding:10px 12px}}
 #gremw{display:flex;align-items:center;gap:8px;font-size:13px;flex-direction:row}#gremw input{width:auto;margin:0}
+details.dn{margin:6px 0 2px;border-top:1px dashed var(--line);padding-top:4px}
+details.dn>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mute);padding:6px 4px;border-radius:8px;user-select:none}
+details.dn>summary::-webkit-details-marker{display:none}
+details.dn>summary::before{content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin:0 3px}
+details.dn[open]>summary::before{transform:rotate(45deg)}
+details.dn>summary small{font-weight:500;opacity:.8}
+details.dn>summary:hover{background:var(--paper)}
+.opt-off{display:none!important}
+.eopts{display:flex;flex-wrap:wrap;gap:6px}
+.eopts button{display:inline-flex;align-items:center;gap:4px;border:1px dashed var(--line);background:transparent;color:var(--mute);border-radius:999px;padding:5px 11px 5px 8px;font:inherit;font-size:13px;cursor:pointer}
+.eopts button:hover{color:var(--blue-ink);border-color:var(--blue-ink);background:var(--paper)}
+.eopts button svg{width:14px;height:14px}
+.grpc{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;flex-direction:column;gap:8px}
+.grpc.inv{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;background:var(--paper)}
+.grpc.inv>div:first-child{display:flex;flex-direction:column;gap:2px}
+.grph{display:flex;align-items:center;gap:8px}.grph small{color:var(--mute)}.grph .lnk{margin-left:auto;font-size:13px}.grph .lnk.arm{color:var(--coral)}
+.gml{display:flex;flex-wrap:wrap;gap:6px}
+.gm{display:inline-flex;align-items:center;gap:5px;background:var(--paper);border-radius:999px;padding:4px 6px 4px 10px;font-size:13px}
+.gm small{color:var(--mute)}.gm.pend{background:transparent;border:1px dashed var(--line)}
+.gm button{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
+.gm button:hover{color:var(--coral)}
 </style></head><body>
 <header class="top">
   <div class="top-in">
@@ -415,7 +436,7 @@ body.quick .top,body.quick main{visibility:hidden}
     </div>
     <div class="fpanel" id="fpanel" hidden>
       <div class="frow">
-        <select class="fi" id="fs" aria-label="Статус"><option value="active">Активные</option><option value="all">Все</option><option value="done">Выполненные</option><option value="late">Просроченные</option></select>
+        <select class="fi" id="fs" aria-label="Статус"><option value="all">Все</option><option value="active">Только активные</option><option value="done">Выполненные</option><option value="late">Просроченные</option></select>
         <select class="fi" id="fp" aria-label="Период"><option value="all">Любая дата</option><option value="today">Сегодня</option><option value="week">Эта неделя</option><option value="month">Этот месяц</option><option value="future">Предстоящие</option><option value="nodate">Без даты</option></select>
         <select class="fi" id="fw" aria-label="Чьи"><option value="">Все записи</option><option value="mine">Только личные</option><option value="tome">Мне поручили</option><option value="byme">Я поручил</option><option value="inv">Встречи с командой</option></select>
         <select class="fi" id="ft" aria-label="Тип"><option value="">Встречи и задачи</option><option value="meeting">Встречи</option><option value="task">Задачи</option></select>
@@ -443,25 +464,26 @@ body.quick .top,body.quick main{visibility:hidden}
     <label class="d">Дата<input id="edate" type="date"><span class="qd"><button type="button" data-qd="0">Сегодня</button><button type="button" data-qd="1">Завтра</button><button type="button" data-qd="7">+неделя</button></span></label>
     <label>Начало<input id="estart" type="time"></label>
     <label>Конец<input id="eend" type="time"></label>
-    <label class="h2">Повтор<select id="erep"><option value="none">Не повторять</option><option value="daily">Каждый день</option><option value="weekdays">По будням</option><option value="weekly">Каждую неделю</option><option value="monthly">Каждый месяц</option></select></label>
-    <label id="euntilw">До даты<input id="euntil" type="date"></label>
-    <div class="w"><label>Срочность</label><div class="seg full" id="eprio" style="margin-top:4px"><button type="button" class="p-low" data-v="low">Низкая</button><button type="button" class="p-normal" data-v="normal">Обычная</button><button type="button" class="p-high" data-v="high">Высокая</button><button type="button" class="p-urgent" data-v="urgent">Срочно</button></div></div>
-    <label class="w">Теги через пробел<input id="etags" placeholder="работа туризм банк"><div class="sug" id="esug"></div></label>
-    <label class="w" id="epw">Участники через запятую<input id="epeople" placeholder="Антон, Гульсезим"><div class="sug" id="epsug"></div></label>
+    <div class="w eopts" id="eopts"></div>
+    <label class="h2" data-opt="rep">Повтор<select id="erep"><option value="none">Не повторять</option><option value="daily">Каждый день</option><option value="weekdays">По будням</option><option value="weekly">Каждую неделю</option><option value="monthly">Каждый месяц</option></select></label>
+    <label id="euntilw" data-opt="rep">До даты<input id="euntil" type="date"></label>
+    <div class="w" data-opt="prio"><label>Срочность</label><div class="seg full" id="eprio" style="margin-top:4px"><button type="button" class="p-low" data-v="low">Низкая</button><button type="button" class="p-normal" data-v="normal">Обычная</button><button type="button" class="p-high" data-v="high">Высокая</button><button type="button" class="p-urgent" data-v="urgent">Срочно</button></div></div>
+    <label class="w" data-opt="tags">Теги через пробел<input id="etags" placeholder="работа туризм банк"><div class="sug" id="esug"></div></label>
+    <label class="w" id="epw" data-opt="people">Участники через запятую<input id="epeople" placeholder="Антон, Гульсезим"><div class="sug" id="epsug"></div></label>
     <div class="w" id="eteamw" hidden>
       <div class="note" id="eown" hidden></div>
       <label>Поручить<select id="eassign"></select></label>
-      <label style="margin-top:8px">Пригласить из команды</label><div class="sug inv" id="einv"></div>
+      <label style="margin-top:8px">Поделиться с участниками команды</label><div class="sug inv" id="einv"></div>
       <div class="note" id="eresp" hidden style="margin-top:8px"></div>
     </div>
-    <label class="w" id="egoalw">Цель<select id="egoal"></select></label>
-    <label class="w">Место или ссылка<input id="eplace" placeholder="Офис, 3 этаж · или https://zoom.us/…" maxlength="500"></label>
-    <label class="w">Напоминание<select id="erem"></select></label>
-    <div class="w"><label>Подзадачи</label><div class="subs" id="esubs"></div><div class="si" style="margin-top:4px"><input id="esubin" placeholder="Новый пункт и Enter"><button type="button" id="esubadd" aria-label="Добавить пункт">+</button></div></div>
-    <label class="w">Комментарий<textarea id="ecm" maxlength="8000"></textarea></label>
-    <div class="w ebtns" id="esumw"><button type="button" class="btn sm vo" id="esum" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Итоги встречи голосом</button><button type="button" class="btn sm" id="eact">Задачи из комментария</button></div>
+    <label class="w" id="egoalw" data-opt="goal">Цель<select id="egoal"></select></label>
+    <label class="w" data-opt="place">Место или ссылка<input id="eplace" placeholder="Офис, 3 этаж · или https://zoom.us/…" maxlength="500"></label>
+    <label class="w" data-opt="rem">Напоминание<select id="erem"></select></label>
+    <div class="w" data-opt="subs"><label>Подзадачи</label><div class="subs" id="esubs"></div><div class="si" style="margin-top:4px"><input id="esubin" placeholder="Новый пункт и Enter"><button type="button" id="esubadd" aria-label="Добавить пункт">+</button></div></div>
+    <label class="w" data-opt="cm">Комментарий<textarea id="ecm" maxlength="8000"></textarea></label>
+    <div class="w ebtns" id="esumw" data-opt="cm"><button type="button" class="btn sm vo" id="esum" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Итоги встречи голосом</button><button type="button" class="btn sm" id="eact">Задачи из комментария</button></div>
     <div class="w" id="ecmw" hidden><label>Обсуждение</label><div class="cmts" id="ecmts"></div><div class="si" style="margin-top:6px"><input id="ecmin" placeholder="Написать и Enter" maxlength="1000"><button type="button" id="ecmsend" aria-label="Отправить">→</button></div></div>
-    <label class="w chk"><input type="checkbox" id="edone"><span id="edonel">Выполнено</span></label>
+    <label class="w chk" id="edonew"><input type="checkbox" id="edone"><span id="edonel">Выполнено</span></label>
   </div>
   <div class="err" id="eerr"></div>
   <div class="acts"><button type="button" class="btn del" id="edel" hidden>Удалить</button><button type="button" class="btn sm" id="eskip" hidden>Пропустить этот раз</button><button type="button" class="btn sm sp" id="etplsave">В шаблоны</button><button type="button" class="btn" id="ecancel">Отмена</button><button type="submit" class="btn pri">Сохранить</button></div>
@@ -499,6 +521,7 @@ body.quick .top,body.quick main{visibility:hidden}
   <p class="hint2">Google: настройки календаря → «Секретный адрес в формате iCal». Outlook: Параметры → Календарь → Общие календари → Опубликовать → ссылка ICS. Яндекс: настройки календаря → «Экспорт» → ссылка ICS. Встречи только отображаются, менять их нужно в исходном календаре.</p>
   <div id="s_cals"></div>
   <div class="calf"><input id="s_calname" placeholder="Название, например «Рабочий»" maxlength="40"><input id="s_calurl" placeholder="https://…" inputmode="url"><button type="button" class="btn sm" id="s_caladd">Добавить</button></div>
+  <div id="s_grpw" hidden><h3>Команды</h3><div id="s_grp"></div></div>
   <div id="s_tgw"><h3>Telegram</h3><div id="s_tg"></div></div>
   <h3>Данные</h3>
   <div class="acts"><button type="button" class="btn sm" id="s_xlsx">Экспорт в Excel</button><button type="button" class="btn sm" id="s_backup">Резервная копия</button><label class="btn sm filebtn">Восстановить из копии<input type="file" id="s_restore" accept=".json,application/json"></label><button type="button" class="btn sm" data-trash="1">Корзина <small class="trn"></small></button></div>

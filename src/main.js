@@ -23,10 +23,10 @@ const BUILTIN=[
 const H=48;
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const UIK=platform.widget?'planner.ui.w':'planner.ui';const ui=LS.get(UIK,{view:platform.widget?'day':undefined});
-const F0=()=>({q:'',status:'active',period:'all',type:'',who:'',sort:'date',prio:[],tags:[]});
+const F0=()=>({q:'',status:'all',period:'all',type:'',who:'',sort:'date',prio:[],tags:[]});
 const VERSION='1.4.0';
 const PLAT={android:'Android',extension:'Chrome',web:'Браузер'};
-const S={mine:[],teamItems:[],myGoals:[],teamGoals:[],habits:[],trashMine:[],trashTeam:[],trash:[],dir:[],meta:{},tg:null,ext:{},extErr:{},pendingAction:null,goals:[],acc:null,gview:'active',adm:{users:[],act:[],settings:{},q:'',st:'',au:'',arm:null},items:[],set:{tagColors:{},saved:[],templates:[]},tab:ui.tab||'day',view:ui.view||'week',cur:new Date(),f:F0(),ov:'week',pick:null,mode:'init',reset:true};
+const S={mine:[],teamItems:[],myGoals:[],teamGoals:[],habits:[],trashMine:[],trashTeam:[],trash:[],dir:[],groups:[],meta:{},tg:null,ext:{},extErr:{},pendingAction:null,goals:[],acc:null,gview:'active',adm:{users:[],act:[],settings:{},q:'',st:'',au:'',arm:null},items:[],set:{tagColors:{},saved:[],templates:[]},tab:ui.tab||'day',view:ui.view||'week',cur:new Date(),f:F0(),ov:'week',pick:null,mode:'init',reset:true};
 let teamUnsub=null,dirUnsub=null,metaUnsub=null,tgUnsub=null,purged=false,accUnsub=null,admUnsubs=[],gMode='in',pendingName='',justLogged=false,lastTouch=0,lastTouchJ='',geG=null,col=null,desktop=null,dict=null,sample=null,uid=null,migrated=false,audio=null,lastBadge=null,unsub=null,pendingOpen=null,lastSched='';
 const chains={};
 const newId=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -114,8 +114,8 @@ function migrate(noSettings){
 /* ---------- команда: данные ---------- */
 function startTeam(){
   stopTeam();
-  cloud.setDirectory(uid,{name:S.acc.name||'',email:S.acc.email||''}).catch(()=>{});
-  dirUnsub=cloud.watchDirectory(l=>{S.dir=l;render()},()=>{});
+  // Коллеги — только участники моих команд (каждый пользователь обособлен, пока его не пригласили по email).
+  dirUnsub=cloud.watchGroups(uid,myEmail(),l=>{S.groups=l;S.dir=groupContacts();render();if(!$('#cs').hidden)renderGroups()},()=>{});
   teamUnsub=cloud.watchTeam(uid,docs=>{
     const ti=[],tg=[],tt=[];
     for(const d of docs){const v={...clone(d),shared:true};if(v.deletedAt){if(v.owner===uid)tt.push({...v,_kind:v.kind==='goal'?'goal':'item'});continue}(v.kind==='goal'?tg:ti).push(v)}
@@ -124,7 +124,35 @@ function startTeam(){
   metaUnsub=cloud.watchSettings(m=>{S.meta=m||{};if(!$('#cs').hidden)renderTg()},()=>{});
   tgUnsub=cloud.watchTelegram(uid,t=>{S.tg=t;if(!$('#cs').hidden)renderTg()},()=>{});
 }
-function stopTeam(){for(const f of [teamUnsub,dirUnsub,metaUnsub,tgUnsub])if(f)try{f()}catch(e){}teamUnsub=dirUnsub=metaUnsub=tgUnsub=null;S.teamItems=[];S.teamGoals=[];S.trashTeam=[];S.dir=[];S.tg=null}
+const myEmail=()=>String((cloud.user()&&cloud.user().email)||(S.acc&&S.acc.email)||'').toLowerCase();
+const isMember=g=>(g.members||[]).includes(uid);
+function groupContacts(){const m=new Map();for(const g of S.groups||[])if(isMember(g))for(const id of g.members||[]){const n=(g.names||{})[id]||{};if(!m.has(id))m.set(id,{uid:id,name:n.name||'',email:n.email||''})}return [...m.values()]}
+function renderGroups(){
+  const el=$('#s_grp');if(!el)return;const w=$('#s_grpw');if(S.mode!=='cloud'){w.hidden=true;return}w.hidden=false;
+  const gs=S.groups||[],mine=gs.filter(isMember),inv=gs.filter(g=>!isMember(g)),me=myEmail();
+  el.innerHTML=`${inv.map(g=>`<div class="grpc inv"><div><b>${esc(g.name)}</b><span class="hint2">Вас приглашают в команду${(g.names||{})[g.owner]?' · '+esc((g.names[g.owner].name||g.names[g.owner].email)):''}</span></div><div class="gacts"><button type="button" class="btn sm pri" data-gacc="${esc(g.id)}">Принять</button><button type="button" class="btn sm" data-gdec="${esc(g.id)}">Отклонить</button></div></div>`).join('')}
+  ${mine.map(g=>{const own=g.owner===uid,names=g.names||{},memEm=new Set((g.members||[]).map(id=>(names[id]&&names[id].email)||''));const pend=(g.emails||[]).filter(e=>!memEm.has(e));
+    return `<div class="grpc"><div class="grph"><b>${esc(g.name)}</b><small>${(g.members||[]).length} уч.</small>${own?`<button type="button" class="lnk" data-gdel="${esc(g.id)}">Удалить команду</button>`:`<button type="button" class="lnk" data-gleave="${esc(g.id)}">Выйти</button>`}</div>
+    <div class="gml">${(g.members||[]).map(id=>{const n=names[id]||{};return `<span class="gm">${esc(n.name||n.email||'участник')}${id===g.owner?' <small>владелец</small>':''}${own&&id!==uid?`<button type="button" data-grm="${esc(g.id)}" data-gu="${esc(id)}" data-ge="${esc(n.email||'')}" aria-label="Убрать">×</button>`:''}</span>`}).join('')}${pend.map(e=>`<span class="gm pend">${esc(e)} <small>приглашён</small>${own?`<button type="button" data-grm="${esc(g.id)}" data-gu="" data-ge="${esc(e)}" aria-label="Отменить приглашение">×</button>`:''}</span>`).join('')}</div>
+    ${own?`<form class="calf" data-ginv="${esc(g.id)}"><input type="email" placeholder="email коллеги" required maxlength="120"><button class="btn sm">Пригласить</button></form>`:''}</div>`}).join('')}
+  <form class="calf" id="s_grpnew"><input placeholder="Название новой команды, например «Отдел продаж»" maxlength="60" required><button class="btn sm">Создать</button></form>
+  ${!mine.length&&!inv.length?'<p class="hint2">Создайте команду и пригласите коллег по email. Когда они примут приглашение, вы сможете поручать им задачи, звать на встречи и делиться целями. Чужие записи без приглашения не видны.</p>':''}`;
+}
+function grpErr(e){toast(e&&e.code==='permission-denied'?'Нет прав на это действие':'Не получилось, попробуйте ещё раз')}
+document.addEventListener('submit',e=>{const f=e.target;if(!(f instanceof HTMLFormElement))return;
+  if(f.id==='s_grpnew'){e.preventDefault();const n=f.querySelector('input').value.trim();if(!n)return;cloud.createGroup(uid,{name:S.acc&&S.acc.name||'',email:myEmail()},n).then(()=>toast('Команда создана — пригласите коллег по email')).catch(grpErr);return}
+  if(f.dataset.ginv){e.preventDefault();const em=f.querySelector('input').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast('Проверьте email');return}
+    if(em===myEmail()){toast('Это ваш email');return}cloud.inviteToGroup(f.dataset.ginv,em).then(()=>toast('Приглашение отправлено: '+em+' увидит его в Настройках → Команды')).catch(grpErr)}
+},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-gacc],[data-gdec],[data-gleave],[data-gdel],[data-grm]');if(!b||!b.closest('#s_grp'))return;
+  const me={name:S.acc&&S.acc.name||'',email:myEmail()};
+  if(b.dataset.gacc)cloud.acceptGroup(b.dataset.gacc,uid,me).then(()=>toast('Вы в команде')).catch(grpErr);
+  else if(b.dataset.gdec)cloud.declineGroup(b.dataset.gdec,me.email).catch(grpErr);
+  else if(b.dataset.gleave){if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Точно выйти?';return}cloud.leaveGroup(b.dataset.gleave,uid,me.email).catch(grpErr)}
+  else if(b.dataset.gdel){if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Точно удалить?';return}cloud.deleteGroup(b.dataset.gdel).catch(grpErr)}
+  else if(b.dataset.grm)cloud.removeFromGroup(b.dataset.grm,b.dataset.gu||null,b.dataset.ge).catch(grpErr);
+});
+function stopTeam(){for(const f of [teamUnsub,dirUnsub,metaUnsub,tgUnsub])if(f)try{f()}catch(e){}teamUnsub=dirUnsub=metaUnsub=tgUnsub=null;S.groups=[];S.teamItems=[];S.teamGoals=[];S.trashTeam=[];S.dir=[];S.tg=null}
 function teamDiff(ti,tg){
   const k='planner.seen.'+uid,seen=LS.get(k,null),ns={};
   for(const it of [...ti,...tg]){
@@ -226,7 +254,7 @@ function month(){
 function agenda(a){
   let h='';for(let i=0;i<14;i++){const d=addDays(a,i),k=key(d),os=forDay(k).sort(byTime),gs=goalsOn(k);
     const ex=extOn(k);if(!os.length&&!gs.length&&!ex.length)continue;
-    h+=`<div class="grp">${esc(dayLabel(k))}<small>${os.length+ex.length}</small></div>${ex.map(extRow).join('')}${gs.map(g=>`<div class="gtasks"><button data-goal="${esc(g.id)}"><b>Срок цели:</b> ${esc(g.title)} · ${Math.round(goalProg(g)*100)}%</button></div>`).join('')}${os.map(o=>row(o,false)).join('')}`}
+    h+=`<div class="grp">${esc(dayLabel(k))}<small>${os.length+ex.length}</small></div>${ex.map(extRow).join('')}${gs.map(g=>`<div class="gtasks"><button data-goal="${esc(g.id)}"><b>Срок цели:</b> ${esc(g.title)} · ${Math.round(goalProg(g)*100)}%</button></div>`).join('')}${dsplit(os,o=>row(o,false),'ag')}`}
   return h||'<div class="empty">На эти две недели записей нет.<br><button class="btn pri" data-new="1">Новая запись</button></div>';
 }
 function dayLabel(k){const tk=todayK();if(k===tk)return'Сегодня';if(k===key(addDays(new Date(),1)))return'Завтра';if(k===key(addDays(new Date(),-1)))return'Вчера';const d=fromKey(k);return `${wds(d)}, ${d.getDate()} ${MG[d.getMonth()]}${d.getFullYear()!==new Date().getFullYear()?' '+d.getFullYear():''}`}
@@ -237,6 +265,11 @@ function row(o,showDate){
     it.goalId&&findGoal(it.goalId)?'Цель: '+esc(findGoal(it.goalId).title):'',it.shared?teamMeta(it):'',(it.people||[]).length?esc(it.people.join(', ')):'',it.place&&!url?esc(it.place):''].filter(Boolean).map(x=>x.startsWith('<')?x:`<span>${x}</span>`).join('');
   return `<div class="row p-${esc(it.priority)}${o.done?' is-done':''}"><button class="ck" data-toggle="${esc(it.id)}" data-k="${o.k||''}" aria-label="${o.done?'Вернуть в работу':'Отметить выполненным'}"></button><div class="rbw"><button class="rb" data-id="${esc(it.id)}" data-k="${o.k||''}"><b>${esc(it.title)}</b><span class="meta">${meta}</span>${(it.tags||[]).length?`<span class="tags">${it.tags.map(t=>{const c=S.set.tagColors[t];return `<span${/^#[0-9a-f]{6}$/i.test(c||'')?` style="--tc:${c}"`:''}>#${esc(t)}</span>`}).join('')}</span>`:''}${it.comment?`<span class="cm">${esc(it.comment)}</span>`:''}</button>${url?`<a class="plc" href="${esc(url)}" target="_blank" rel="noopener">${esc(it.place.length>60?url.replace('https://','').slice(0,50)+'…':it.place)}</a>`:''}${subs.length&&!o.done?`<div class="subl">${subs.map(s=>`<button class="sb${s.done?' on':''}" data-sub="${esc(it.id)}" data-si="${esc(s.id)}">${esc(s.t)}</button>`).join('')}</div>`:''}</div>${o.done?'':starBtn(it)}${o.done?'':`<button class="pp" data-pp="${esc(it.id)}" data-k="${o.k||''}" aria-label="Перенести" title="Перенести"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h12M12 6l6 6-6 6"/></svg></button>`}</div>`;
 }
+// Выполненные — вниз, в свёрнутый блок «Выполнено (N)»; открыт ли блок — запоминается по месту.
+const dnOpen=LS.get('planner.dnOpen',{});
+function dsplit(arr,fn,id){const a=arr.filter(o=>!o.done),d=arr.filter(o=>o.done);
+  return a.map(fn).join('')+(d.length?`<details class="dn" data-dn="${esc(id)}"${dnOpen[id]?' open':''}><summary>Выполнено <small>${d.length}</small></summary>${d.map(fn).join('')}</details>`:'')}
+document.addEventListener('toggle',e=>{const el=e.target;if(!(el instanceof HTMLElement)||!el.dataset||!el.dataset.dn)return;if(el.open)dnOpen[el.dataset.dn]=1;else delete dnOpen[el.dataset.dn];LS.set('planner.dnOpen',dnOpen)},true);
 function listOccs(){return S.items.map(it=>{if(!isRec(it))return{it,k:it.date||null,done:!!it.done};const k=nextOcc(it);return k?{it,k,done:false}:{it,k:it.repeat.until||it.date,done:true}})}
 function filtered(){
   const f=S.f,q=f.q.trim().toLowerCase(),n=new Date(),tk=key(n),w0=key(monday(n)),w1=key(addDays(monday(n),6)),mk=tk.slice(0,7);
@@ -254,20 +287,24 @@ function syncInputs(){$('#fw').value=S.f.who||'';$('#fq').value=S.f.q;$('#fs').v
 function renderList(){
   const f=S.f,tags=allTags();
   $('#sfl').innerHTML=S.set.saved.map(s=>`<span class="sf"><button data-sf="${esc(s.id)}">${esc(s.name)}</button><button data-delsf="${esc(s.id)}" aria-label="Удалить фильтр">×</button></span>`).join('');
-  $('#fchips').innerHTML=`<span class="fl">Срочность</span>${Object.entries(PR).reverse().map(([k,p])=>`<button class="fc p-${k}${f.prio.includes(k)?' on':''}" data-fp="${k}">${p.n}</button>`).join('')}${tags.length?`<span class="fl">Теги</span>${tags.map(t=>{const c=S.set.tagColors[t];return `<button class="fc tg${f.tags.includes(t)?' on':''}"${/^#[0-9a-f]{6}$/i.test(c||'')?` style="--tc:${c}"`:''} data-ft="${esc(t)}">#${esc(t)}</button>`}).join('')}`:''}${(f.prio.length||f.tags.length||f.q||f.type||f.who||f.period!=='all'||f.status!=='active')?'<button class="fc tg" data-reset="1">Сбросить</button>':''}`;
+  $('#fchips').innerHTML=`<span class="fl">Срочность</span>${Object.entries(PR).reverse().map(([k,p])=>`<button class="fc p-${k}${f.prio.includes(k)?' on':''}" data-fp="${k}">${p.n}</button>`).join('')}${tags.length?`<span class="fl">Теги</span>${tags.map(t=>{const c=S.set.tagColors[t];return `<button class="fc tg${f.tags.includes(t)?' on':''}"${/^#[0-9a-f]{6}$/i.test(c||'')?` style="--tc:${c}"`:''} data-ft="${esc(t)}">#${esc(t)}</button>`}).join('')}`:''}${(f.prio.length||f.tags.length||f.q||f.type||f.who||f.period!=='all'||f.status!=='all')?'<button class="fc tg" data-reset="1">Сбросить</button>':''}`;
   $('#fw').hidden=!teamOn()&&!f.who;
-  $('#fcount').textContent=(f.status!=='active')+(f.period!=='all')+(!!f.type)+(!!f.who)+f.prio.length+f.tags.length||'';
+  $('#fcount').textContent=(f.status!=='all')+(f.period!=='all')+(!!f.type)+(!!f.who)+f.prio.length+f.tags.length||'';
   const os=filtered(),lr=$('#lr');
   const lateN=listOccs().filter(isLate).length;
   const bnr=lateN&&f.status!=='done'?`<div class="bnr">Просрочено: ${lateN}<button data-moveall="1">Перенести все на сегодня</button></div>`:'';
   if(!os.length){lr.innerHTML=bnr+`<div class="empty">${S.items.length?'По этим фильтрам ничего нет.':'Записей пока нет.'}<br><button class="btn pri" data-new="1">Новая запись</button></div>`;return}
   if(f.sort!=='date'){
     const s=[...os].sort(f.sort==='prio'?(a,b)=>PR[b.it.priority].o-PR[a.it.priority].o||(a.k||'9').localeCompare(b.k||'9'):(a,b)=>(b.it.created||0)-(a.it.created||0));
-    lr.innerHTML=bnr+s.map(o=>row(o,true)).join('');return}
-  const g={};os.forEach(o=>{(g[o.k||'']??=[]).push(o)});
+    lr.innerHTML=bnr+dsplit(s,o=>row(o,true),'list');return}
+  // При «все» выполненные собираются в конце, в свёрнутом блоке.
+  const act=f.status==='done'?os:os.filter(o=>!o.done),dn=f.status==='done'?[]:os.filter(o=>o.done);
+  const dnH=dn.length?`<details class="dn" data-dn="list"${dnOpen.list?' open':''}><summary>Выполнено <small>${dn.length}</small></summary>${dn.sort((a,b)=>(b.k||'').localeCompare(a.k||'')).map(o=>row(o,true)).join('')}</details>`:'';
+  if(!act.length){lr.innerHTML=bnr+'<div class="empty">Невыполненных нет.</div>'+dnH;return}
+  const g={};act.forEach(o=>{(g[o.k||'']??=[]).push(o)});
   const ks=Object.keys(g).filter(Boolean).sort();if(g[''])ks.push('');const tk=todayK();
   lr.innerHTML=bnr+ks.map(k=>{const arr=g[k].sort((a,b)=>byTime(a,b)||PR[b.it.priority].o-PR[a.it.priority].o);const late=k&&k<tk&&arr.some(o=>!o.done);
-    return `<div class="grp${late?' late':''}">${k?esc(dayLabel(k)):'Без даты'}<small>${arr.length}</small></div>${arr.map(o=>row(o,false)).join('')}`}).join('');
+    return `<div class="grp${late?' late':''}">${k?esc(dayLabel(k)):'Без даты'}<small>${arr.length}</small></div>${arr.map(o=>row(o,false)).join('')}`}).join('')+dnH;
 }
 function ovRange(){const n=new Date();if(S.ov==='week')return[key(monday(n)),key(addDays(monday(n),6))];if(S.ov==='month')return[key(new Date(n.getFullYear(),n.getMonth(),1)),key(new Date(n.getFullYear(),n.getMonth()+1,0))];
   const ds=S.items.map(x=>x.date).filter(Boolean).sort();const a=ds[0]||todayK();let b=ds[ds.length-1]||todayK();if(b<todayK())b=todayK();const lim=key(addDays(fromKey(a),1100));return[a,b<lim?b:lim]}
@@ -344,6 +381,17 @@ function remOptions(v){const s=$('#erem'),opts=[...REM];if(v!==''&&v!=null&&!opt
 const splitTags=v=>[...new Set(String(v||'').split(/[\s,;]+/).map(s=>s.trim().toLowerCase().replace(/^#+/,'')).filter(Boolean))];
 const splitPeople=v=>[...new Set(String(v||'').split(/[,;]+/).map(s=>s.trim()).filter(Boolean))].slice(0,20);
 function renderSubs(){$('#esubs').innerHTML=(edItem.subtasks||[]).map(s=>`<div class="si"><input type="checkbox" data-sck="${esc(s.id)}"${s.done?' checked':''} aria-label="Готово"><input data-stx="${esc(s.id)}" value="${esc(s.t)}" aria-label="Пункт"><button type="button" data-sdel="${esc(s.id)}" aria-label="Удалить пункт">×</button></div>`).join('')}
+// Форма: обязательные поля видны всегда, остальные — по кнопкам «+». Поле с заполненным значением показывается само.
+const OPTS=[['rem','Напоминание'],['prio','Срочность'],['tags','Теги'],['place','Место / ссылка'],['rep','Повтор'],['people','Участники'],['subs','Подзадачи'],['cm','Комментарий'],['goal','Цель']];
+let edOpen=new Set();
+const PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+function applyOpts(){
+  document.querySelectorAll('#ef [data-opt]').forEach(el=>el.classList.toggle('opt-off',!edOpen.has(el.dataset.opt)));
+  const hasGoals=S.goals.some(g=>g.status!=='done')||!!(edItem&&edItem.goalId);
+  $('#eopts').innerHTML=OPTS.filter(([k])=>!edOpen.has(k)&&(k!=='goal'||hasGoals)).map(([k,n])=>`<button type="button" data-optadd="${k}">${PLUS}${n}</button>`).join('');
+}
+$('#eopts').addEventListener('click',e=>{const b=e.target.closest('[data-optadd]');if(!b)return;const k=b.dataset.optadd;edOpen.add(k);applyOpts();
+  const el=document.querySelector(`#ef [data-opt="${k}"] input:not([type=checkbox]), #ef [data-opt="${k}"] select, #ef [data-opt="${k}"] textarea, #ef [data-opt="${k}"] button`);if(el)el.focus()});
 function fillForm(it){
   segSet('etype',it.type||'task');$('#etitle').value=it.title||'';$('#edate').value=it.date||'';$('#estart').value=it.start||'';$('#eend').value=it.end||'';
   $('#erep').value=isRec(it)?it.repeat.freq:'none';$('#euntil').value=isRec(it)?it.repeat.until||'':'';$('#euntilw').style.visibility=isRec(it)?'visible':'hidden';
@@ -353,6 +401,9 @@ function fillForm(it){
   $('#edone').checked=edK&&isRec(it)?occDone(it,edK):!!it.done;
   renderSubs();sugg();renderTeamFields(it);renderComments();
   $('#esum').hidden=!dict||it._new||it.type!=='meeting';
+  const has={rem:it.remind!=null,prio:(it.priority||'normal')!=='normal',tags:!!(it.tags||[]).length,place:!!it.place,rep:isRec(it),people:!!(it.people||[]).length,subs:!!(it.subtasks||[]).length,cm:!!it.comment,goal:!!it.goalId};
+  for(const k in has)if(has[k])edOpen.add(k);
+  $('#edonew').hidden=!!it._new;applyOpts();
 }
 function readForm(){
   const rv=$('#erem').value,rep=$('#erep').value;
@@ -365,7 +416,7 @@ function renderTpl(){
   $('#etpl').innerHTML=edItem._new?all.map(t=>`<span><button type="button" data-tpl="${esc(t.id)}">${esc(t.name)}</button>${t.id[0]==='b'?'':`<button type="button" data-deltpl="${esc(t.id)}" aria-label="Удалить шаблон">×</button>`}</span>`).join(''):'';
 }
 function openEd(it,isNew,k){
-  edItem=clone(it);edItem._new=!!isNew;edK=k||null;edItem._inv=new Set((it.members||[]).filter(m=>m!==it.owner&&m!==it.assignee));
+  edItem=clone(it);edItem._new=!!isNew;edK=k||null;edOpen=new Set();edItem._inv=new Set((it.members||[]).filter(m=>m!==it.owner&&m!==it.assignee));
   $('#eh').textContent=isNew?'Новая запись':'Редактирование';$('#edel').hidden=!!isNew||(it.shared&&it.owner!==uid);$('#edel').classList.remove('arm');$('#edel').textContent=isRec(it)&&!isNew?'Удалить серию':'Удалить';$('#eerr').textContent='';
   const rec=isRec(it)&&!isNew&&edK;$('#eskip').hidden=!rec;
   $('#enote').hidden=!rec;if(rec)$('#enote').textContent=`Повторяется ${FREQ[it.repeat.freq]}. Изменения применятся ко всей серии; отметка «выполнено» — только к ${dayLabel(edK).toLowerCase()}.`;
@@ -446,7 +497,7 @@ async function parseAI(text){
 Ответь только JSON-объектом:
 {"type":"meeting"|"task","title":"короткое название без даты, времени и тегов","date":"YYYY-MM-DD"|null,"start":"HH:MM"|null,"end":"HH:MM"|null,"priority":"low"|"normal"|"high"|"urgent","tags":["слово"],"people":["Имя"],"place":"место или ссылка"|"","repeat":"none"|"daily"|"weekdays"|"weekly"|"monthly","until":"YYYY-MM-DD"|null,"remind":минуты_до_начала|null,"subtasks":["пункт"],"comment":"прочие детали или пустая строка"}
 Правила: относительные даты считай от текущей даты; встреча/созвон/звонок/переговоры/планёрка → meeting, иначе task; если названа длительность — посчитай end; у встречи без конца end = start + 60 мин; «срочно» → urgent, «важно» → high, «не горит» → low, иначе normal; теги — слова после «тег/теги» и слова с #, каждое слово отдельный тег, нижний регистр; people — названные участники (с кем встреча); repeat — «каждый день», «по будням», «по понедельникам/каждую неделю», «каждый месяц»; «напомни за N» → remind в минутах; у встречи со временем без указания напоминания remind = 15; subtasks — если перечислены шаги («нужно: …, …»).`;
-  try{return normalize(await sample.json(p,{modelTier:'quick'}))}catch(e){if(e&&HIDE.includes(e.code)){sample=null;$('#asst').hidden=true}return null}
+  try{return normalize(await sample.json(p,{modelTier:'quick'}))}catch(e){return null}
 }
 async function parseAndApply(text,target){
   const sm=$('#sum');sm.dataset.busy='1';sm.textContent='Разбираю запись…';
@@ -506,7 +557,7 @@ ${context()}
 
 Отвечай по-русски, коротко и по делу, без вступлений, списками. Даты пиши как «чт, 26 ноября». Опирайся только на эти записи и не выдумывай новых.`;
   try{await sample(p,{signal:actl.signal,cache:preset?{gcTime:600000}:false,onText:({text})=>{out.innerHTML=fmtAnswer(text)}})}
-  catch(e){if(e.code==='cancelled')return;if(HIDE.includes(e.code)){sample=null;$('#asst').hidden=true;out.textContent='Помощник недоступен.'}else out.innerHTML=(e.text?fmtAnswer(e.text)+'\n\n':'')+(e.code==='rate_limited'?'Слишком много запросов, попробуйте позже.':'Не удалось получить ответ, попробуйте ещё раз.')}
+  catch(e){if(e.code==='cancelled')return;if(e.code==='not_enabled'){out.innerHTML='ИИ ещё не включён в проекте. Администратору: консоль Firebase → <b>AI Logic</b> → <b>Get started</b> → <b>Gemini Developer API</b>.'}else if(HIDE.includes(e.code)){sample=null;$('#asst').hidden=true;out.textContent='Помощник недоступен.'}else out.innerHTML=(e.text?fmtAnswer(e.text)+'\n\n':'')+(e.code==='rate_limited'?'Слишком много запросов, попробуйте позже.':'Не удалось получить ответ, попробуйте ещё раз.')}
 }
 $('#asst').onclick=()=>{const auto=!$('#adot').hidden;$('#as').hidden=false;if(auto){LS.set('planner.planSeen',todayK());$('#adot').hidden=true;ask(ASK.plan,true)}};
 $('#aclose').onclick=()=>{actl?.abort();$('#as').hidden=true};
@@ -974,7 +1025,7 @@ function openSettings(){
     $('#csrole').textContent=a.role==='admin'?'Администратор':'Пользователь';$('#cssync').textContent=syncText}
   $('#s_eve').checked=!!S.set.evening.on;$('#s_eveat').value=S.set.evening.at||'19:00';$('#s_wk').checked=!!S.set.weekly.on;$('#s_wkat').value=S.set.weekly.at||'17:00';
   $('#s_extrem').value=S.set.extRemind==null?'':String(S.set.extRemind);
-  renderPals();renderCals();renderTg();$('#s_restnote').hidden=true;$('#cs').hidden=false;
+  renderPals();renderCals();renderGroups();renderTg();$('#s_restnote').hidden=true;$('#cs').hidden=false;
 }
 const setOpt=()=>{S.set.evening={on:$('#s_eve').checked,at:$('#s_eveat').value||'19:00'};S.set.weekly={on:$('#s_wk').checked,at:$('#s_wkat').value||'17:00'};const v=$('#s_extrem').value;S.set.extRemind=v===''?null:+v;lastSched='';saveSet()};
 ['#s_eve','#s_eveat','#s_wk','#s_wkat','#s_extrem'].forEach(x=>$(x).addEventListener('change',setOpt));
@@ -987,10 +1038,10 @@ function renderTg(){
   if(S.mode!=='cloud'){w.hidden=true;return}w.hidden=false;
   if(!/^[A-Za-z0-9_]{3,40}$/.test(bot)){el.innerHTML='<p class="hint2">Бот пока не подключён. Администратор указывает его в админке.</p>';return}
   if(S.tg&&S.tg.chatId){
-    el.innerHTML=`<p class="note">Подключено${S.tg.name?' — '+esc(S.tg.name):''}. Пишите боту задачи обычным текстом: «Позвонить Антону завтра в 11 #туризм». Команды: /today, /week.</p><div class="srow"><label class="chk"><input type="checkbox" id="s_tgrem"${S.tg.remind!==false?' checked':''}>Напоминания в Telegram</label><button type="button" class="btn sm del" id="s_tgoff">Отключить</button></div>`;
+    el.innerHTML=`<p class="note">Подключено${S.tg.name?' — '+esc(S.tg.name):''}. Пишите боту задачи текстом или надиктуйте голосовым: «Позвонить Антону завтра в 11 #туризм». Команды: /today, /week.</p><div class="srow"><label class="chk"><input type="checkbox" id="s_tgrem"${S.tg.remind!==false?' checked':''}>Напоминания в Telegram</label><button type="button" class="btn sm del" id="s_tgoff">Отключить</button></div>`;
     $('#s_tgrem').onchange=e=>cloud.tgUpdate(uid,{remind:e.target.checked,tz:tzName(),chatId:S.tg.chatId}).catch(()=>toast('Не удалось сохранить'));
     $('#s_tgoff').onclick=()=>cloud.tgUnlink(uid).then(()=>toast('Telegram отключён')).catch(()=>{});return}
-  el.innerHTML=`<p class="hint2">Напоминания в Telegram и добавление задач сообщением боту @${esc(bot)}.</p><button type="button" class="btn sm pri" id="s_tglink">Подключить Telegram</button><div id="s_tgcode"></div>`;
+  el.innerHTML=`<p class="hint2">Напоминания в Telegram и добавление задач текстом или голосом боту @${esc(bot)}.</p><button type="button" class="btn sm pri" id="s_tglink">Подключить Telegram</button><div id="s_tgcode"></div>`;
   $('#s_tglink').onclick=async()=>{
     const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join('');
     try{await cloud.tgLink(code,{uid,at:Date.now(),tz:tzName(),name:myName()});const url=`https://t.me/${bot}?start=${code}`;
@@ -1014,13 +1065,13 @@ function renderToday(){
   const hs=S.habits.filter(h=>habitOn(h,n));
   const gs=S.goals.filter(g=>g.status!=='done').sort((a,b)=>PACE[goalPace(a).c]-PACE[goalPace(b).c]||(a.deadline||'9').localeCompare(b.deadline||'9')).slice(0,2);
   const tome=S.items.filter(it=>it.shared&&it.assignee===uid&&it.owner!==uid&&!it.done&&!fids.has(it.id)&&it.date!==tk).map(it=>({it,k:it.date,done:false}));
-  const meet=[...timed.map(o=>({t:toMin(o.it.start),h:row(o,false)})),...ex.map(e=>({t:e.allDay?-1:toMin(e.startT),h:extRow(e)}))].sort((a,b)=>a.t-b.t).map(x=>x.h).join('');
+  const meet=[...timed.filter(o=>!o.done).map(o=>({t:toMin(o.it.start),h:row(o,false)})),...ex.map(e=>({t:e.allDay?-1:toMin(e.startT),h:extRow(e)}))].sort((a,b)=>a.t-b.t).map(x=>x.h).join('')+dsplit(timed.filter(o=>o.done),o=>row(o,false),'meet');
   const doneN=os.filter(o=>o.done).length;
   $('#today').innerHTML=`<div class="dhead"><h2>${esc(greet())}${name?', '+esc(name):''}</h2>${os.length?`<span class="pill ${doneN===os.length?'ok':''}">сделано ${doneN} из ${os.length}</span>`:''}<button class="btn sm" data-act="close">Закрыть день</button><button class="btn sm" data-act="week">Итоги недели</button></div>
   <div class="dgrid"><div>
-    <div class="dcard"><h3>Главное на сегодня <small>${focus.length?focus.filter(o=>o.done).length+' из '+focus.length:'отметьте звёздочкой до трёх задач'}</small></h3>${focus.map(o=>row(o,true)).join('')}${cand.length?`<div class="sug3"><p class="hint2">Предлагаю в главное:</p>${cand.map(o=>row(o,true)).join('')}</div>`:''}${!focus.length&&!cand.length?'<div class="empty">Срочного нет. Отметьте звёздочкой задачи в списке.</div>':''}</div>
+    <div class="dcard"><h3>Главное на сегодня <small>${focus.length?focus.filter(o=>o.done).length+' из '+focus.length:'отметьте звёздочкой до трёх задач'}</small></h3>${dsplit(focus,o=>row(o,true),'focus')}${cand.length?`<div class="sug3"><p class="hint2">Предлагаю в главное:</p>${cand.map(o=>row(o,true)).join('')}</div>`:''}${!focus.length&&!cand.length?'<div class="empty">Срочного нет. Отметьте звёздочкой задачи в списке.</div>':''}</div>
     <div class="dcard"><h3>Встречи <small>${timed.length+ex.length||''}</small></h3>${meet||'<div class="empty">Встреч сегодня нет.</div>'}</div>
-    ${rest.length?`<div class="dcard"><h3>Ещё на сегодня <small>${rest.length}</small></h3>${rest.map(o=>row(o,false)).join('')}</div>`:''}
+    ${rest.length?`<div class="dcard"><h3>Ещё на сегодня <small>${rest.length}</small></h3>${dsplit(rest,o=>row(o,false),'rest')}</div>`:''}
     ${late.length?`<div class="dcard"><h3 style="color:var(--coral)">Просрочено <small>${late.length}</small></h3><div class="bnr">Перенести всё разом<button data-moveall="1">На сегодня</button></div>${late.map(o=>row(o,true)).join('')}</div>`:''}
   </div><div>
     ${tome.length?`<div class="dcard"><h3>Поручено мне <small>${tome.length}</small></h3>${tome.map(o=>row(o,true)).join('')}</div>`:''}
@@ -1263,7 +1314,7 @@ async function init(){
   await platform.init({onOpen:(id,k)=>{if(S.mode==='init'){pendingOpen={id,k};return}openTarget(id,k)},onOpenLater:(id,k)=>{pendingOpen={id,k}},onAction:(a,p)=>{S.pendingAction={a,p};if(S.mode!=='init'&&$('#gate').hidden)render()}}).catch(()=>{});
   setInterval(()=>loadCalendars(),30*60000);
   notifUI();$('#wbtn').hidden=platform.kind!=='extension'||platform.widget;publishTheme();
-  if(cloud.boot())gate('msg',['Загрузка…','']);
+  if(cloud.boot()){gate('msg',['Загрузка…','']);sample=cloud.aiSample();$('#asst').hidden=!sample}
   cloud.onAuth(onUser);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){notifUI();render();touchAcc(true)}});
   tick();

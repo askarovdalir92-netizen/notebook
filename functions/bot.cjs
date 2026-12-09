@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const core = require('./core.cjs');
 
 /** db — firebase-admin Firestore, token — токен бота. */
-function makeBot(db, token) {
+function makeBot(db, token, ai) {
 const MG = core.MG;
 
 async function tg(method, body) {
@@ -22,7 +22,7 @@ function dayText(k) {
   if (k === t) return 'сегодня'; if (k === tm) return 'завтра';
   const d = core.fromKey(k); return `${d.getDate()} ${MG[d.getMonth()]}`;
 }
-const HELP = 'Пишите задачи обычным текстом, например:\n«Позвонить Антону завтра в 11 #туризм»\n«Встреча с банком в пятницу с 15 до 16, срочно»\n\nКоманды:\n/today — план на сегодня\n/week — встречи и задачи на 7 дней';
+const HELP = 'Пишите или надиктуйте голосовым сообщением задачу или встречу, например:\n«Позвонить Антону завтра в 11 #туризм»\n«Встреча с банком в пятницу с 15 до 16, срочно»\n\nКоманды:\n/today — план на сегодня\n/week — встречи и задачи на 7 дней';
 
 async function loadItems(uid) {
   const [mine, team] = await Promise.all([
@@ -73,7 +73,9 @@ function dueList(items, uid, from, to) {
   return out;
 }
 
-async function handle(chat, text, from) {
+/** voice: {fileId, mime} — голосовое или аудио вместо текста. */
+async function handle(chat, text, from, voice) {
+  text = String(text || '');
   const st = text.match(/^\/start(?:\s+([A-Za-z0-9]{4,16}))?/);
   if (st && st[1]) {
     const ref = db.doc('tglink/' + st[1].toUpperCase()); const l = await ref.get();
@@ -93,15 +95,31 @@ async function handle(chat, text, from) {
   if (/^\/today/i.test(text)) { const items = await loadItems(uid); await send(chat, withTz(tz, () => agendaText(items, uid, 1))); return; }
   if (/^\/week/i.test(text)) { const items = await loadItems(uid); await send(chat, withTz(tz, () => agendaText(items, uid, 7))); return; }
   if (text.startsWith('/')) { await send(chat, HELP); return; }
-  const r = withTz(tz, () => core.parseLocal(text.slice(0, 500)));
+  let r = null, heard = '';
+  if (voice) {
+    if (!ai) { await send(chat, 'Голосовые пока не распознаются: ИИ не настроен. Напишите задачу текстом.'); return; }
+    tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
+    const f = await tg('getFile', { file_id: voice.fileId });
+    if (!f.ok || !f.result.file_path) { await send(chat, 'Не удалось получить голосовое сообщение, попробуйте ещё раз.'); return; }
+    const resp = await fetch(`https://api.telegram.org/file/bot${token}/${f.result.file_path}`);
+    const audio = Buffer.from(await resp.arrayBuffer());
+    try { r = await withTz(tz, () => ai.parse({ audio, mime: voice.mime })); }
+    catch (e) { console.error('ИИ (голос):', e.message); await send(chat, /не включён/.test(e.message) ? 'Распознавание голоса недоступно: ИИ не включён в проекте Firebase (AI Logic). Пока напишите задачу текстом.' : 'Не получилось распознать голосовое, попробуйте ещё раз или напишите текстом.'); return; }
+    heard = r && r.transcript ? r.transcript : '';
+    if (!r || !r.title) { await send(chat, heard ? `Распознал: «${heard}»\nНо не нашёл в этом задачи или встречи. Скажите, например: «Встреча с банком завтра в 15».` : 'Не расслышал, попробуйте ещё раз.'); return; }
+  } else {
+    if (ai) { try { r = await withTz(tz, () => ai.parse({ text })); } catch (e) { console.error('ИИ (текст):', e.message); r = null; } }
+    if (!r || !r.title) r = withTz(tz, () => core.parseLocal(text.slice(0, 500)));
+  }
   const id = 't' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), now = Date.now();
   await db.doc(`users/${uid}/items/${id}`).set({
     kind: 'item', type: r.type, title: r.title.slice(0, 200), date: r.date, start: r.start, end: r.end, priority: r.priority, tags: r.tags, remind: r.remind,
-    comment: 'Добавлено из Telegram', done: false, created: now, updated: now, repeat: r.repeat, exdates: [], doneDates: [], subtasks: [], people: [], place: r.place || '',
+    comment: [r.comment, voice ? 'Надиктовано в Telegram' + (heard ? ': «' + heard + '»' : '') : 'Добавлено из Telegram'].filter(Boolean).join('\n'), done: false, created: now, updated: now, repeat: r.repeat, exdates: [], doneDates: [],
+    subtasks: (r.subtasks || []).map((t, i) => ({ id: id + 's' + i, t: typeof t === 'string' ? t : t.t, done: false })), people: r.people || [], place: r.place || '',
     goalId: null, focusDate: null, deletedAt: null,
   });
   const when = r.date ? withTz(tz, () => dayText(r.date)) + (r.start ? ' в ' + r.start + (r.end ? '–' + r.end : '') : '') : 'без даты';
-  await send(chat, `Добавлено: ${r.title}\n${r.type === 'meeting' ? 'Встреча' : 'Задача'} · ${when}${r.priority === 'urgent' ? ' · срочно' : r.priority === 'high' ? ' · важно' : ''}${r.tags.length ? ' · #' + r.tags.join(' #') : ''}${r.remind != null ? ' · напомню за ' + r.remind + ' мин' : ''}`);
+  await send(chat, `${heard ? 'Распознал: «' + heard + '»\n\n' : ''}Добавлено: ${r.title}\n${r.type === 'meeting' ? 'Встреча' : 'Задача'} · ${when}${r.priority === 'urgent' ? ' · срочно' : r.priority === 'high' ? ' · важно' : ''}${r.tags.length ? ' · #' + r.tags.join(' #') : ''}${r.remind != null ? ' · напомню за ' + r.remind + ' мин' : ''}`);
 }
 
 

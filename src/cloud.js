@@ -6,8 +6,9 @@ import {
 } from 'firebase/auth/web-extension';
 import {
   initializeFirestore, persistentLocalCache, memoryLocalCache,
-  collection, doc, setDoc, deleteDoc, onSnapshot, getDoc, getDocFromServer, updateDoc, addDoc, query, orderBy, limit, where, arrayUnion,
+  collection, doc, setDoc, deleteDoc, onSnapshot, getDoc, getDocFromServer, updateDoc, addDoc, query, orderBy, limit, where, arrayUnion, arrayRemove, deleteField,
 } from 'firebase/firestore';
+import { getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai';
 import { parseConfig } from './parsecfg.js';
 
 /* global __FIREBASE_CONFIG__ */
@@ -58,7 +59,59 @@ function start(cfg) {
   onAuthStateChanged(auth, u => authCb(u));
 }
 
+/* ---------- ИИ: Gemini через Firebase AI Logic (бесплатный уровень на тарифе Spark) ---------- */
+// Интерфейс как у sample из claude.ai: sample(prompt, {signal, onText}) → текст; sample.json(prompt) → объект.
+const AI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
+const AI_KEY = 'planner.aimodel';
+let aiInst = null;
+function aiErr(e) {
+  const m = String((e && (e.message || e.code)) || e || '');
+  const x = new Error(m);
+  x.code = /cancel|abort/i.test(m) ? 'cancelled'
+    : /firebasevertexai|AI Logic|has not been used|is disabled|SERVICE_DISABLED|API_KEY_SERVICE_BLOCKED|PERMISSION_DENIED|api-not-enabled/i.test(m) ? 'not_enabled'
+    : /429|quota|RESOURCE_EXHAUSTED|rate/i.test(m) ? 'rate_limited'
+    : /404|not found|NOT_FOUND|is not supported|unsupported model/i.test(m) ? 'no_model' : 'error';
+  return x;
+}
+async function withModel(fn) {
+  if (!app) throw Object.assign(new Error('no app'), { code: 'not_enabled' });
+  aiInst = aiInst || getAI(app, { backend: new GoogleAIBackend() });
+  let saved = ''; try { saved = localStorage.getItem(AI_KEY) || ''; } catch (e) { /* ignore */ }
+  const list = [...new Set([saved, ...AI_MODELS].filter(Boolean))];
+  let last;
+  for (const name of list) {
+    try {
+      const r = await fn(name);
+      if (name !== saved) try { localStorage.setItem(AI_KEY, name); } catch (e) { /* ignore */ }
+      return r;
+    } catch (e) { last = aiErr(e); if (last.code !== 'no_model') throw last; }
+  }
+  throw last || aiErr('no model');
+}
+function makeSample() {
+  const sample = (prompt, o = {}) => withModel(async name => {
+    const model = getGenerativeModel(aiInst, { model: name });
+    if (o.signal && o.signal.aborted) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+    const res = await model.generateContentStream(prompt);
+    let text = '';
+    for await (const ch of res.stream) {
+      if (o.signal && o.signal.aborted) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+      text += ch.text(); if (o.onText) o.onText({ text });
+    }
+    return text;
+  });
+  sample.json = prompt => withModel(async name => {
+    const model = getGenerativeModel(aiInst, { model: name, generationConfig: { responseMimeType: 'application/json' } });
+    const r = await model.generateContent(prompt);
+    const t = r.response.text().trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+    return JSON.parse(t);
+  });
+  return sample;
+}
+
 export const cloud = {
+  /** ИИ-помощник (Gemini), если Firebase настроен. */
+  aiSample: () => (app ? makeSample() : null),
   baked: !!BAKED,
   savedText: lsGet,
   /** Запускает Firebase, если настройки уже есть. Возвращает true, если запущен. */
@@ -131,6 +184,22 @@ export const cloud = {
 
   /* ---- Telegram ---- */
   tgLink: (code, data) => setDoc(doc(fs, 'tglink', code), data),
+  /* Команды: участники и приглашения по email. Слушаем команды, где я участник, и где меня пригласили. */
+  watchGroups(uid, email, cb, err) {
+    const em = String(email || '').toLowerCase(); let a = [], b = [];
+    const emit = () => { const m = new Map(); for (const g of [...a, ...b]) m.set(g.id, g); cb([...m.values()]); };
+    const u1 = onSnapshot(query(collection(fs, 'groups'), where('members', 'array-contains', uid)), s => { a = s.docs.map(d => ({ ...d.data(), id: d.id })); emit(); }, err);
+    const u2 = em ? onSnapshot(query(collection(fs, 'groups'), where('emails', 'array-contains', em)), s => { b = s.docs.map(d => ({ ...d.data(), id: d.id })); emit(); }, err) : () => {};
+    return () => { u1(); u2(); };
+  },
+  createGroup: (uid, me, name) => addDoc(collection(fs, 'groups'), { name: String(name).slice(0, 60), owner: uid, members: [uid], emails: [me.email.toLowerCase()], names: { [uid]: { name: me.name || '', email: me.email.toLowerCase() } }, created: Date.now() }),
+  renameGroup: (id, name) => updateDoc(doc(fs, 'groups', id), { name: String(name).slice(0, 60) }),
+  inviteToGroup: (id, email) => updateDoc(doc(fs, 'groups', id), { emails: arrayUnion(String(email).trim().toLowerCase()) }),
+  acceptGroup: (id, uid, me) => updateDoc(doc(fs, 'groups', id), { members: arrayUnion(uid), ['names.' + uid]: { name: me.name || '', email: me.email.toLowerCase() } }),
+  declineGroup: (id, email) => updateDoc(doc(fs, 'groups', id), { emails: arrayRemove(String(email).toLowerCase()) }),
+  leaveGroup: (id, uid, email) => updateDoc(doc(fs, 'groups', id), { members: arrayRemove(uid), emails: arrayRemove(String(email).toLowerCase()), ['names.' + uid]: deleteField() }),
+  removeFromGroup: (id, uid, email) => updateDoc(doc(fs, 'groups', id), uid ? { members: arrayRemove(uid), emails: arrayRemove(String(email).toLowerCase()), ['names.' + uid]: deleteField() } : { emails: arrayRemove(String(email).toLowerCase()) }),
+  deleteGroup: id => deleteDoc(doc(fs, 'groups', id)),
   watchTelegram: (uid, cb, err) => onSnapshot(doc(fs, 'telegram', uid), s => cb(s.exists() ? s.data() : null), err),
   tgUpdate: (uid, data) => updateDoc(doc(fs, 'telegram', uid), data),
   tgUnlink: uid => deleteDoc(doc(fs, 'telegram', uid)),

@@ -54,11 +54,37 @@ service cloud.firestore {
       allow read, delete: if isAdmin();
     }
 
-    // Справочник коллег для поручений: видят активные пользователи, каждый пишет о себе.
+    // Старый общий справочник больше не используется: каждый видит только свою запись.
     match /directory/{uid} {
-      allow read: if active();
+      allow read: if signed() && (request.auth.uid == uid || isAdmin());
       allow create, update: if active() && request.auth.uid == uid;
       allow delete: if isAdmin() || (signed() && request.auth.uid == uid);
+    }
+
+    // Команды: создаёт владелец и приглашает коллег по email.
+    // Приглашённый видит команду и может только принять (добавить себя) или отклонить (убрать свой email).
+    function myEmail() { return request.auth.token.email.lower(); }
+    function onlyMe(after, before) {
+      return after.toSet().difference(before.toSet()).hasOnly([request.auth.uid])
+        && before.toSet().difference(after.toSet()).hasOnly([request.auth.uid]);
+    }
+    match /groups/{gid} {
+      allow read: if active() && (request.auth.uid in resource.data.members || myEmail() in resource.data.emails);
+      allow create: if active() && request.resource.data.owner == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.emails.size() <= 50;
+      allow update: if active() && request.resource.data.owner == resource.data.owner && (
+          (request.auth.uid == resource.data.owner
+            && request.auth.uid in request.resource.data.members
+            && request.resource.data.emails.size() <= 50 && request.resource.data.members.size() <= 50)
+          || ((myEmail() in resource.data.emails || request.auth.uid in resource.data.members)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'emails', 'names'])
+            && onlyMe(request.resource.data.members, resource.data.members)
+            && request.resource.data.emails.toSet().difference(resource.data.emails.toSet()).size() == 0
+            && resource.data.emails.toSet().difference(request.resource.data.emails.toSet()).hasOnly([myEmail()])
+            && request.resource.data.get('names', {}).diff(resource.data.get('names', {})).affectedKeys().hasOnly([request.auth.uid]))
+        );
+      allow delete: if active() && request.auth.uid == resource.data.owner;
     }
 
     // Общие задачи, встречи и командные цели: доступ только участникам.

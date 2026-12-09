@@ -1,0 +1,20 @@
+# Проверка правил Firestore (firestore.rules) тестами через Rules API. Ключ — секрет FIREBASE_SERVICE_ACCOUNT.
+name: Проверка правил базы
+on:
+  push:
+    branches: [main]
+    paths: [firestore.rules, functions/deploy-rules.cjs, functions/test-rules.cjs]
+  workflow_dispatch:
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix functions --omit=dev --no-audit --no-fund
+      - name: Проверка правил
+        run: node functions/test-rules.cjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

@@ -3,21 +3,13 @@
 // Переменные: TELEGRAM_TOKEN, FIREBASE_SERVICE_ACCOUNT (JSON ключа сервисного аккаунта), FIRESTORE_DB (по умолчанию «default»).
 const admin = require('firebase-admin');
 const { getFirestore } = require('firebase-admin/firestore');
+const fs = require('fs');
+const path = require('path');
 const { makeBot } = require('./bot.cjs');
+const { makeAI } = require('./ai.cjs');
 
 const token = (process.env.TELEGRAM_TOKEN || '').trim();
-// Ключ читается устойчиво: лишний текст вокруг, «умные» кавычки, переносы строк внутри private_key.
-function readSA(raw) {
-  let t = String(raw || '').trim().replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'");
-  if (!t.includes('{') && /^[A-Za-z0-9+/=\s]+$/.test(t) && t.length > 100) { try { t = Buffer.from(t, 'base64').toString('utf8'); } catch (e) { /* не base64 */ } }
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a >= 0 && b > a) t = t.slice(a, b + 1);
-  try { const o = JSON.parse(t); if (o.private_key) return o; } catch (e) { /* разбираем по полям */ }
-  const f = k => { const m = t.match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)"')); return m ? m[1] : ''; };
-  const pk = (t.match(/"private_key"\s*:\s*"([\s\S]*?)"\s*[,}]/) || [])[1] || '';
-  const o = { project_id: f('project_id'), client_email: f('client_email'), private_key: pk.replace(/\\n/g, '\n') };
-  return o.private_key.includes('PRIVATE KEY') && o.client_email ? o : null;
-}
+const { readSA } = require('./sa.cjs');
 const rawSA = process.env.FIREBASE_SERVICE_ACCOUNT || '';
 const sa = readSA(rawSA);
 if (!sa) console.error('Диагностика ключа:', JSON.stringify({ length: rawSA.length, lines: rawSA.split('\n').length, braces: (rawSA.match(/[{}]/g) || []).length,
@@ -29,7 +21,14 @@ if (!sa || !sa.private_key) { console.error('Секрет FIREBASE_SERVICE_ACCOU
 const app = admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id || 'notebook-bc62b' });
 const dbId = (process.env.FIRESTORE_DB || 'default').trim();
 const db = dbId === '(default)' ? getFirestore(app) : getFirestore(app, dbId);
-const bot = makeBot(db, token);
+// ИИ (голос и разбор текста) — через Firebase AI Logic с публичными настройками приложения из firebase-config.txt.
+let ai = null;
+try {
+  const txt = fs.readFileSync(path.join(__dirname, '..', 'firebase-config.txt'), 'utf8');
+  const f = k => (txt.match(new RegExp(k + '\\s*:\\s*["\']([^"\']+)')) || [])[1];
+  ai = makeAI({ apiKey: f('apiKey'), projectId: f('projectId'), appId: f('appId') });
+} catch (e) { console.log('ИИ не настроен:', e.message); }
+const bot = makeBot(db, token, ai);
 const RUN_MS = Number(process.env.RUN_MS || 290000);
 const started = Date.now();
 const stateRef = db.doc('meta/tgbot');
@@ -66,8 +65,11 @@ const stateRef = db.doc('meta/tgbot');
     for (const u of up.result) {
       offset = u.update_id + 1;
       const m = u.message || u.edited_message;
-      if (!m || !m.chat || typeof m.text !== 'string') continue;
-      try { await bot.handle(m.chat.id, m.text.trim(), m.from || {}); }
+      if (!m || !m.chat) continue;
+      const v = m.voice || m.audio || m.video_note;
+      if (typeof m.text !== 'string' && !v) continue;
+      const voice = v ? { fileId: v.file_id, mime: v.mime_type || (m.video_note ? 'video/mp4' : 'audio/ogg') } : null;
+      try { await bot.handle(m.chat.id, (m.text || m.caption || '').trim(), m.from || {}, voice); }
       catch (e) { console.error('Сообщение:', e.message); await bot.send(m.chat.id, 'Не получилось обработать сообщение, попробуйте ещё раз.').catch(() => {}); }
     }
     if (up.result.length) await stateRef.set({ offset }, { merge: true });
